@@ -1,0 +1,20 @@
+# Build artifacts
+*.o
+*.elf
+*.bin
+*.img
+
+# Model and tokenizer (too large for git, download separately)
+stories15m.bin
+tokenizer.bin
+
+# macOS metadata
+.DS_Store
+__MACOSX/
+
+# Editor directories
+.vscode/
+.idea/
+
+# Build log
+build.log
