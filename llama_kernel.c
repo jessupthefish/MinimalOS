@@ -2,9 +2,7 @@
 #include <stddef.h>
 #include "math.h"
 
-// ============================================================================
-// External Functions (from kernel)
-// ============================================================================
+//external functions (from kernel)
 
 extern void* malloc(size_t size);
 extern void free(void *ptr);
@@ -14,9 +12,7 @@ extern void print_string(const char *str);
 extern void print_dec(uint32_t n);
 extern void print_char(char c);
 
-// ============================================================================
-// File I/O (from fs.h)
-// ============================================================================
+//file I/O (from fs.h)
 
 typedef struct {
     uint32_t start_sector;
@@ -32,25 +28,19 @@ extern long ftell(FILE *stream);
 extern int fclose(FILE *stream);
 extern int strcmp(const char *s1, const char *s2);
 
-// ============================================================================
-// Tokenizer Interface
-// ============================================================================
+//tokenizer interface
 
 extern int tokenizer_load(const char* tokenizer_path, int vocab_size);
 extern void encode(char *text, int *tokens, int *n_tokens);
 extern char* decode(int prev_token, int token);
 extern void tokenizer_init();
 
-// ============================================================================
-// Math Functions
-// ============================================================================
+//math functions
 
 extern float sqrtf(float x);
 extern float expf(float x);
 
-// ============================================================================
-// Transformer Model Structures
-// ============================================================================
+//transformer model structures
 
 typedef struct {
     int dim;
@@ -102,27 +92,23 @@ typedef struct {
     size_t file_size;
 } Transformer;
 
-// ============================================================================
-// Global State
-// ============================================================================
+//global state
 
 static Transformer transformer;
 static int model_loaded = 0;
 
-// ============================================================================
-// Generation Helper Functions
-// ============================================================================
+//generation helper functions
 
 int should_stop_generation(char* piece, int tokens_generated, int min_tokens) {
     if (tokens_generated < min_tokens) {
         return 0;
     }
-    
+
     if (piece == NULL) return 0;
-    
+
     int len = 0;
     while (piece[len]) len++;
-    
+
     if (len > 0) {
         char last = piece[len - 1];
         if (last == '.' || last == '!' || last == '?') {
@@ -132,13 +118,11 @@ int should_stop_generation(char* piece, int tokens_generated, int min_tokens) {
             return 1;
         }
     }
-    
+
     return 0;
 }
 
-// ============================================================================
-// Neural Network Operations
-// ============================================================================
+//neural network operations
 
 void rmsnorm(float* o, float* x, float* weight, int size) {
     float ss = 0.0f;
@@ -180,9 +164,7 @@ void matmul(float* xout, float* x, float* w, int n, int d) {
     }
 }
 
-// ============================================================================
-// Transformer Forward Pass
-// ============================================================================
+//transformer forward pass
 
 float* forward(Transformer* transformer, int token, int pos) {
     Config* p = &transformer->config;
@@ -193,22 +175,22 @@ float* forward(Transformer* transformer, int token, int pos) {
     int hidden_dim = p->hidden_dim;
     int head_size = dim / p->n_heads;
 
-    // Copy token embedding into x
+    //copy token embedding into x
     float* content_row = w->token_embedding_table + token * dim;
     memcpy(x, content_row, dim * sizeof(*x));
 
-    // Forward through all layers
+    //forward through all layers
     for(int l = 0; l < p->n_layers; l++) {
-        
-        // Attention RMSNorm
+
+        //attention rmsnorm
         rmsnorm(s->xb, x, w->rms_att_weight + l*dim, dim);
 
-        // QKV matmuls for this position
+        //qkv matmuls for this position
         matmul(s->q, s->xb, w->wq + l*dim*dim, dim, dim);
         matmul(s->k, s->xb, w->wk + l*dim*dim, dim, dim);
         matmul(s->v, s->xb, w->wv + l*dim*dim, dim, dim);
 
-        // RoPE relative positional encoding
+        //rope relative positional encoding
         for (int h = 0; h < p->n_heads; h++) {
             float* q = s->q + h * head_size;
             float* k = s->k + h * head_size;
@@ -226,19 +208,19 @@ float* forward(Transformer* transformer, int token, int pos) {
             }
         }
 
-        // Save key,value at this time step (pos) to KV cache
+        //save key,value at this time step (pos) to kv cache
         int loff = l * p->seq_len * dim;
         float* key_cache_row = s->key_cache + loff + pos * dim;
         float* value_cache_row = s->value_cache + loff + pos * dim;
         memcpy(key_cache_row, s->k, dim * sizeof(*key_cache_row));
         memcpy(value_cache_row, s->v, dim * sizeof(*value_cache_row));
 
-        // Multihead attention
+        //multihead attention
         for (int h = 0; h < p->n_heads; h++) {
             float* q = s->q + h * head_size;
             float* att = s->att + h * p->seq_len;
-            
-            // Attention scores for this head
+
+            //attention scores for this head
             for (int t = 0; t <= pos; t++) {
                 float* k = s->key_cache + loff + t * dim + h * head_size;
                 float score = 0.0f;
@@ -249,10 +231,10 @@ float* forward(Transformer* transformer, int token, int pos) {
                 att[t] = score;
             }
 
-            // Softmax the scores to get attention weights
+            //softmax the scores to get attention weights
             softmax(att, pos + 1);
 
-            // Weighted sum of values to get output
+            //weighted sum of values to get output
             float* xb = s->xb + h * head_size;
             memset(xb, 0, head_size * sizeof(float));
             for (int t = 0; t <= pos; t++) {
@@ -264,75 +246,70 @@ float* forward(Transformer* transformer, int token, int pos) {
             }
         }
 
-        // Final matmul to get output of attention
+        //final matmul to get attention output
         matmul(s->xb2, s->xb, w->wo + l*dim*dim, dim, dim);
 
-        // Residual connection
+        //residual connection
         for (int i = 0; i < dim; i++) {
             x[i] += s->xb2[i];
         }
 
-        // FFN RMSNorm
+        //ffn rmsnorm
         rmsnorm(s->xb, x, w->rms_ffn_weight + l*dim, dim);
 
-        // FFN
+        //ffn
         matmul(s->hb, s->xb, w->w1 + l*dim*hidden_dim, dim, hidden_dim);
         matmul(s->hb2, s->xb, w->w3 + l*dim*hidden_dim, dim, hidden_dim);
 
-        // SiLU non-linearity
+        //silu
         for (int i = 0; i < hidden_dim; i++) {
             s->hb[i] = s->hb[i] * (1.0f / (1.0f + expf(-s->hb[i])));
         }
 
-        // Element-wise multiply with w3(x)
+        //element-wise multiply with w3(x)
         for (int i = 0; i < hidden_dim; i++) {
             s->hb[i] = s->hb[i] * s->hb2[i];
         }
 
-        // Final matmul to get output of FFN
+        //ffn output
         matmul(s->xb, s->hb, w->w2 + l*dim*hidden_dim, hidden_dim, dim);
 
-        // Residual connection
+        //residual connection
         for (int i = 0; i < dim; i++) {
             x[i] += s->xb[i];
         }
     }
 
-    // Final RMSNorm
+    //final rmsnorm
     rmsnorm(x, x, w->rms_final_weight, dim);
 
-    // Classifier into logits
+    //classifier into logits
     matmul(s->logits, x, w->wcls, p->dim, p->vocab_size);
     return s->logits;
 }
 
-// ============================================================================
-// Model Loading
-// ============================================================================
+//model loading
 
 int llama_load_model(const char* checkpoint_path) {
-    
-    // Open file
+
     FILE *f = fopen(checkpoint_path, "rb");
     if (!f) {
         print_string("Error: Cannot open file\n");
         return -1;
     }
-    
-    // Get file size
+
     fseek(f, 0, 2);
     long file_size = ftell(f);
     fseek(f, 0, 0);
-    
+
     print_string("File size: ");
     print_dec(file_size / 1024 / 1024);
     print_string(" MB\n");
-    
-    // Read config
+
     Config *config = &transformer.config;
     int config_data[256];
     fread(config_data, sizeof(int), 7, f);
-    
+
     config->dim = config_data[0];
     config->hidden_dim = config_data[1];
     config->n_layers = config_data[2];
@@ -340,7 +317,7 @@ int llama_load_model(const char* checkpoint_path) {
     config->n_kv_heads = config_data[4];
     config->vocab_size = config_data[5];
     config->seq_len = config_data[6];
-    
+
     print_string("Config: dim=");
     print_dec(config->dim);
     print_string(" layers=");
@@ -348,27 +325,24 @@ int llama_load_model(const char* checkpoint_path) {
     print_string(" vocab=");
     print_dec(config->vocab_size);
     print_string("\n");
-    
-    // Negative vocab_size means shared weights
+
+    //negative vocab_size means shared weights
     int shared_weights = config->vocab_size > 0 ? 1 : 0;
     config->vocab_size = shared_weights ? config->vocab_size : -config->vocab_size;
-    
-    // Calculate weight size
+
     size_t weights_size = file_size - 7 * sizeof(int);
-    
+
     print_string("Allocating ");
     print_dec(weights_size / 1024 / 1024);
     print_string(" MB for weights...\n");
-    
-    // Allocate memory for weights
+
     transformer.data = (float*)malloc(weights_size);
     if (!transformer.data) {
         print_string("Error: malloc failed for weights\n");
         fclose(f);
         return -1;
     }
-    
-    // Read all weights
+
     print_string("Reading weights...\n");
     if (fread(transformer.data, 1, weights_size, f) != weights_size) {
         print_string("Error: failed to read weights\n");
@@ -377,57 +351,55 @@ int llama_load_model(const char* checkpoint_path) {
         return -1;
     }
     fclose(f);
-    
-    // Set up weight pointers
+
     TransformerWeights* w = &transformer.weights;
     float* ptr = transformer.data;
-    
+
     w->token_embedding_table = ptr;
     ptr += config->vocab_size * config->dim;
-    
+
     w->rms_att_weight = ptr;
     ptr += config->n_layers * config->dim;
-    
+
     w->wq = ptr;
     ptr += config->n_layers * config->dim * config->dim;
-    
+
     w->wk = ptr;
     ptr += config->n_layers * config->dim * config->dim;
-    
+
     w->wv = ptr;
     ptr += config->n_layers * config->dim * config->dim;
-    
+
     w->wo = ptr;
     ptr += config->n_layers * config->dim * config->dim;
-    
+
     w->rms_ffn_weight = ptr;
     ptr += config->n_layers * config->dim;
-    
+
     w->w1 = ptr;
     ptr += config->n_layers * config->dim * config->hidden_dim;
-    
+
     w->w2 = ptr;
     ptr += config->n_layers * config->hidden_dim * config->dim;
-    
+
     w->w3 = ptr;
     ptr += config->n_layers * config->dim * config->hidden_dim;
-    
+
     w->rms_final_weight = ptr;
     ptr += config->dim;
-    
+
     w->freq_cis_real = ptr;
     ptr += config->seq_len * config->dim / config->n_heads / 2;
-    
+
     w->freq_cis_imag = ptr;
     ptr += config->seq_len * config->dim / config->n_heads / 2;
-    
+
     w->wcls = shared_weights ? w->token_embedding_table : ptr;
-    
-    // Allocate run state
+
     print_string("Allocating run state...\n");
     RunState* s = &transformer.state;
     int kv_dim = (config->dim * config->n_kv_heads) / config->n_heads;
-    
+
     s->x = (float*)malloc(config->dim * sizeof(float));
     s->xb = (float*)malloc(config->dim * sizeof(float));
     s->xb2 = (float*)malloc(config->dim * sizeof(float));
@@ -440,17 +412,17 @@ int llama_load_model(const char* checkpoint_path) {
     s->logits = (float*)malloc(config->vocab_size * sizeof(float));
     s->key_cache = (float*)malloc(config->n_layers * config->seq_len * kv_dim * sizeof(float));
     s->value_cache = (float*)malloc(config->n_layers * config->seq_len * kv_dim * sizeof(float));
-    
-    if (!s->x || !s->xb || !s->xb2 || !s->hb || !s->hb2 || 
+
+    if (!s->x || !s->xb || !s->xb2 || !s->hb || !s->hb2 ||
         !s->q || !s->k || !s->v || !s->att || !s->logits ||
         !s->key_cache || !s->value_cache) {
         print_string("Error: malloc failed for run state\n");
-        return -1;
-    }
-    
-    model_loaded = 1;
-    print_string("✓ Model loaded successfully!\n");
-    return 0;
+    return -1;
+        }
+
+        model_loaded = 1;
+        print_string("✓ Model loaded successfully!\n");
+        return 0;
 }
 
 int get_model_vocab_size() {
@@ -460,20 +432,17 @@ int get_model_vocab_size() {
     return transformer.config.vocab_size;
 }
 
-// ============================================================================
-// Text Generation
-// ============================================================================
+//text generation
 
 void llama_generate(const char* prompt, int max_tokens) {
     if (!model_loaded) {
         print_string("Error: No model loaded\n");
         return;
     }
-    
-    // Tokenize prompt
+
     int tokens[256];
     int n_prompt_tokens = 0;
-    
+
     char prompt_copy[256];
     int i = 0;
     while (prompt[i] && i < 255) {
@@ -481,35 +450,31 @@ void llama_generate(const char* prompt, int max_tokens) {
         i++;
     }
     prompt_copy[i] = '\0';
-    
+
     encode(prompt_copy, tokens, &n_prompt_tokens);
-    
+
     print_string("Generating up to ");
     print_dec(max_tokens);
     print_string(" tokens...\n\n");
-    
-    // Generation parameters
+
     int min_tokens = 20;
-    
-    // Generation loop
+
     int next;
     int token = tokens[0];
     int pos = 0;
     int prev_token = 0;
     int tokens_generated = 0;
     int total_steps = n_prompt_tokens + max_tokens;
-    
+
     while (pos < total_steps && tokens_generated < max_tokens) {
-        
-        // Forward pass
+
         float* logits = forward(&transformer, token, pos);
-        
-        // Sample next token
+
         if (pos < n_prompt_tokens - 1) {
-            // Still in prompt, use actual token
+            //still processing prompt
             next = tokens[pos + 1];
         } else {
-            // Greedy sampling - pick highest probability token
+            //greedy sampling
             int max_i = 0;
             float max_p = logits[0];
             for (int i = 1; i < transformer.config.vocab_size; i++) {
@@ -521,8 +486,7 @@ void llama_generate(const char* prompt, int max_tokens) {
             next = max_i;
             tokens_generated++;
         }
-        
-        // Decode and print token
+
         char* piece = decode(prev_token, next);
         if (piece != NULL) {
             char* p = piece;
@@ -534,26 +498,22 @@ void llama_generate(const char* prompt, int max_tokens) {
                 }
                 p++;
             }
-            
-            // Check if we should stop
+
             if (pos >= n_prompt_tokens && should_stop_generation(piece, tokens_generated, min_tokens)) {
                 print_string("\n\n✓ Generation complete (natural ending)\n");
                 return;
             }
         }
-        
-        // Advance
+
         prev_token = token;
         token = next;
         pos++;
     }
-    
+
     print_string("\n\n✓ Generation complete (max tokens)\n");
 }
 
-// ============================================================================
-// Initialization
-// ============================================================================
+//init
 
 void llama_init() {
     model_loaded = 0;
