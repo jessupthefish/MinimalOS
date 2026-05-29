@@ -453,28 +453,33 @@ void llama_generate(const char* prompt, int max_tokens) {
 
     encode(prompt_copy, tokens, &n_prompt_tokens);
 
-    print_string("Generating up to ");
-    print_dec(max_tokens);
-    print_string(" tokens...\n\n");
+    print_string("Prompt tokens: ");
+    print_dec(n_prompt_tokens);
+    print_string("\nProcessing prompt");
 
-    int min_tokens = 20;
+    for (int t = 0; t < n_prompt_tokens; t++) {
+        print_char('.');
+    }
+    print_string("\n\n");
+
+    int min_tokens = 75;
+
 
     int next;
     int token = tokens[0];
     int pos = 0;
     int prev_token = 0;
     int tokens_generated = 0;
-    int total_steps = n_prompt_tokens + max_tokens;
 
-    while (pos < total_steps && tokens_generated < max_tokens) {
+    while (pos < n_prompt_tokens + max_tokens && tokens_generated < max_tokens) {
 
         float* logits = forward(&transformer, token, pos);
 
         if (pos < n_prompt_tokens - 1) {
-            //still processing prompt
+            //Still consuming the prompt — teacher-force the next token
             next = tokens[pos + 1];
         } else {
-            //greedy sampling
+            //Greedy argmax sampling
             int max_i = 0;
             float max_p = logits[0];
             for (int i = 1; i < transformer.config.vocab_size; i++) {
@@ -485,23 +490,29 @@ void llama_generate(const char* prompt, int max_tokens) {
             }
             next = max_i;
             tokens_generated++;
-        }
 
-        char* piece = decode(prev_token, next);
-        if (piece != NULL) {
-            char* p = piece;
-            while (*p) {
-                if (*p >= 32 && *p < 127) {
-                    print_char(*p);
-                } else if (*p == '\n') {
-                    print_char('\n');
-                }
-                p++;
+            //EOS token (2) means the model is done
+            if (next == 2) {
+                print_string("\n\n✓ Generation complete (EOS)\n");
+                return;
             }
 
-            if (pos >= n_prompt_tokens && should_stop_generation(piece, tokens_generated, min_tokens)) {
-                print_string("\n\n✓ Generation complete (natural ending)\n");
-                return;
+            char* piece = decode(token, next);
+            if (piece != NULL) {
+                char* p = piece;
+                while (*p) {
+                    if (*p >= 32 && *p < 127) {
+                        print_char(*p);
+                    } else if (*p == '\n') {
+                        print_char('\n');
+                    }
+                    p++;
+                }
+
+                if (should_stop_generation(piece, tokens_generated, min_tokens)) {
+                    print_string("\n\n✓ Generation complete (natural ending)\n");
+                    return;
+                }
             }
         }
 
