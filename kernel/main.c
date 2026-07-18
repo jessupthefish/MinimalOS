@@ -1,6 +1,7 @@
 #include "../drivers/vga_text.h"
 #include "../drivers/serial.h"
 #include "../drivers/pic.h"
+#include "../drivers/keyboard.h"
 #include "../fs/fs.h"
 #include "../mm/pmm.h"
 #include "../llm/llama_kernel.h"
@@ -38,6 +39,14 @@ void kernel_main(void) {
     timer_init(100);
     pic_unmask_irq(0);
     asm volatile("sti");
+    print_string("OK\n");
+
+    //Keyboard: same install-then-unmask pattern as the timer above. Once
+    //this is unmasked, get_char() (drivers/keyboard.c) blocks on the IRQ1
+    //ring buffer instead of busy-polling ports 0x60/0x64 directly.
+    print_string("  [*] Keyboard (IRQ1)... ");
+    keyboard_init();
+    pic_unmask_irq(1);
     print_string("OK\n");
 
     //Initialize memory allocator
