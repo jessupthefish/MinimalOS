@@ -8,6 +8,15 @@
 #define ATA_CMD_READ_PIO 0x20
 
 int disk_read_sector(uint32_t lba, void *buffer) {
+    // The ATA PIO command/status/data port sequence below is not reentrant -
+    // two tasks reading concurrently (now possible post-Phase-7 preemption)
+    // would interleave their port writes and corrupt both transfers. cli for
+    // the whole function is a coarse lock (it also stalls the timer/
+    // scheduler for the duration of a read), but the plan calls this out as
+    // the correct choice for a single-CPU kernel with polled PIO and no
+    // blocking/wait-queue primitive yet - not a shortcut.
+    asm volatile("cli");
+
     while (inb(ATA_PRIMARY_IO + ATA_STATUS) & 0x80);
     outb(ATA_PRIMARY_IO + 0x06, 0xE0 | ((lba >> 24) & 0x0F));
     outb(ATA_PRIMARY_IO + 0x02, 1);
@@ -19,10 +28,12 @@ int disk_read_sector(uint32_t lba, void *buffer) {
     uint8_t status;
     while ((status = inb(ATA_PRIMARY_IO + ATA_STATUS)) & 0x80);
     if (status & 0x21) { // ERR (bit 0) or DF (bit 5)
+        asm volatile("sti");
         return -1;
     }
     while (!(inb(ATA_PRIMARY_IO + ATA_STATUS) & 0x08));
 
     inw_string(ATA_PRIMARY_IO + ATA_DATA, buffer, 256);
+    asm volatile("sti");
     return 0;
 }

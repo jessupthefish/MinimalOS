@@ -10,6 +10,7 @@
 #include "../llm/tokenizer.h"
 #include "panic.h"
 #include "timer.h"
+#include "sched.h"
 
 static char input_buffer[512];
 static unsigned int input_pos = 0;
@@ -21,6 +22,32 @@ static void file_list_callback(const char *name, uint32_t size) {
     print_string(" (");
     print_dec(size);
     print_string(" bytes)\n");
+}
+
+// Phase 7 scheduler demo: two tasks writing an incrementing counter to fixed
+// screen positions, interleaved purely by cooperative yield() calls. Proves
+// the context-switch mechanism (kernel/switch.asm + kernel/sched.c) works
+// before the riskier step of also calling yield() from inside the timer IRQ.
+// Deliberately asymmetric (A does 10 iterations, B does 20) and the shell
+// command below stops partway through B's run - if switching were broken
+// (e.g. tasks actually ran sequentially instead of interleaving), we'd see
+// A blank/unfinished while B ran, not "A finished, B still mid-progress"
+// simultaneously. Neither task ever "exits" (no task-teardown yet) - they
+// idle-yield forever once their own loop is done.
+static void demo_task_a(void) {
+    for (int i = 0; i < 10; i++) {
+        vga_put_at(10, 20, '0' + i);
+        yield();
+    }
+    while (1) { yield(); }
+}
+
+static void demo_task_b(void) {
+    for (int i = 0; i < 20; i++) {
+        vga_put_at(10, 21, '0' + (i % 10));
+        yield();
+    }
+    while (1) { yield(); }
 }
 
 //Command Processing
@@ -175,6 +202,20 @@ void eval_command(const char *cmd) {
         volatile int b = 0;
         volatile int c = a / b;
         (void)c;
+
+    } else if (strcmp(cmd, "sched-test") == 0) {
+        // Hidden diagnostic: spawns two cooperative tasks (A: 10 iterations,
+        // B: 20) and stops after 15 rounds - partway through B's run. Row 20
+        // should show A finished at '9', row 21 should show B mid-progress
+        // (not '9' and not blank) if round-robin switching is really
+        // interleaving them rather than running one to completion first.
+        print_string("Spawning 2 tasks (A:10 iters, B:20), stopping mid-way...\n");
+        task_create("demo-a", demo_task_a);
+        task_create("demo-b", demo_task_b);
+        for (int i = 0; i < 15; i++) {
+            yield();
+        }
+        print_string("Done - row 20 should show 9 (A finished), row 21 mid-progress (B still running).\n");
 
     } else if (cmd[0] != '\0') {
         print_string("Unknown command: ");

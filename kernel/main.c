@@ -9,6 +9,7 @@
 #include "idt.h"
 #include "irq.h"
 #include "timer.h"
+#include "sched.h"
 
 void kernel_main(void) {
     serial_init();
@@ -52,6 +53,13 @@ void kernel_main(void) {
     //Initialize memory allocator
     print_string("  [*] Memory allocator... ");
     malloc_init();
+    print_string("OK\n");
+
+    //Scheduler: turns this very execution context into "the main task" -
+    //task_create()/yield() only work after this. Cooperative-only for now;
+    //Phase 7's preemptive follow-up hooks yield() into the timer callback.
+    print_string("  [*] Scheduler... ");
+    sched_init();
     print_string("OK\n");
 
     //Initialize filesystem

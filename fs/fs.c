@@ -57,14 +57,20 @@ FILE* fopen(const char *filename, const char *mode) {
         return NULL;
     }
 
+    // find-a-free-slot-then-claim-it is a classic check-then-act race once
+    // two tasks can both be inside fopen() (post-Phase-7 preemption) - guard
+    // it so a slot can't be claimed by two callers at once.
+    asm volatile("cli");
     for (int i = 0; i < 4; i++) {
         if (!open_files[i].valid) {
             open_files[i].entry = entry;
             open_files[i].position = 0;
             open_files[i].valid = 1;
+            asm volatile("sti");
             return &open_files[i];
         }
     }
+    asm volatile("sti");
 
     return NULL;
 }

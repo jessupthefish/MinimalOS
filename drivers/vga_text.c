@@ -25,6 +25,16 @@ void update_cursor(int x, int y) {
 }
 
 void print_char(char c) {
+    // cursor_x/cursor_y plus the VGA memory writes below are shared mutable
+    // state - two tasks both calling print_string() (post-Phase-7
+    // preemption) without this guard could interleave mid-character and
+    // corrupt the cursor position or scroll state. Guard per-character
+    // (not per print_string call) so output from different tasks can still
+    // interleave at character granularity rather than one task hogging the
+    // console for an entire string - the same trade-off a real console
+    // driver's line-buffering vs. char-at-a-time locking makes.
+    asm volatile("cli");
+
     unsigned short *vga = (unsigned short *)VGA_MEMORY;
 
     if (c == '\n') {
@@ -55,6 +65,15 @@ void print_char(char c) {
     }
 
     update_cursor(cursor_x, cursor_y);
+    asm volatile("sti");
+}
+
+void vga_put_at(int x, int y, char c) {
+    if (x < 0 || x >= VGA_WIDTH || y < 0 || y >= VGA_HEIGHT) {
+        return;
+    }
+    unsigned short *vga = (unsigned short *)VGA_MEMORY;
+    vga[y * VGA_WIDTH + x] = c | (WHITE_ON_BLACK << 8);
 }
 
 void print_string(const char *str) {
