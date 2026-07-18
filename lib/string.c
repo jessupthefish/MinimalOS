@@ -85,6 +85,15 @@ char* strstr(const char *haystack, const char *needle) {
     return NULL;
 }
 
+void str_tolower(char *s) {
+    while (*s) {
+        if (*s >= 'A' && *s <= 'Z') {
+            *s = *s - 'A' + 'a';
+        }
+        s++;
+    }
+}
+
 void* memset(void *s, int c, size_t n) {
     uint8_t *p = (uint8_t*)s;
     for (size_t i = 0; i < n; i++) p[i] = (uint8_t)c;

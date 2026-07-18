@@ -13,6 +13,11 @@ char* strchr(const char *s, int c);
 char* strrchr(const char *s, int c);
 char* strstr(const char *haystack, const char *needle);
 
+// In-place ASCII lowercase (only touches 'A'-'Z'; leaves anything else,
+// including non-ASCII bytes, untouched). Added for nlp/nlp.c's
+// case-insensitive phrase matching.
+void str_tolower(char *s);
+
 void* memset(void *s, int c, size_t n);
 void* memcpy(void *dest, const void *src, size_t n);
 

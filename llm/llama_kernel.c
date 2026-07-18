@@ -291,6 +291,21 @@ int llama_is_loaded(void) {
     return model_loaded;
 }
 
+// Exposes the loaded model's real token embedding table (vocab_size x dim
+// floats, row-major) so nlp/nlp.c can use it as a similarity engine for
+// natural-language intent matching, reusing the model's actual learned
+// representations instead of generating text (which would be unreliable -
+// this model was trained on children's stories, never instruction-tuned).
+const float* llama_get_embedding_table(void) {
+    if (!model_loaded) return NULL;
+    return transformer.weights.token_embedding_table;
+}
+
+int llama_get_embedding_dim(void) {
+    if (!model_loaded) return 0;
+    return transformer.config.dim;
+}
+
 int llama_load_model(const char* checkpoint_path) {
     free_model(); // no-op if nothing was loaded yet
 

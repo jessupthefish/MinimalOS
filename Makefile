@@ -20,7 +20,7 @@ MAX_KERNEL_SECTORS := 900
 # in (16 sectors / 8KB - generous headroom for what stage2.asm actually needs).
 MAX_STAGE2_SECTORS := 16
 
-C_SRCS := $(wildcard kernel/*.c drivers/*.c fs/*.c mm/*.c llm/*.c lib/*.c userland/*.c gui/*.c)
+C_SRCS := $(wildcard kernel/*.c drivers/*.c fs/*.c mm/*.c llm/*.c lib/*.c userland/*.c gui/*.c nlp/*.c)
 C_OBJS := $(C_SRCS:.c=.o)
 # kernel/*.asm (entry.asm, isr.asm, ...) assemble to elf32 objects and link
 # alongside the C objects. boot/*.asm is separate - raw flat binaries, not

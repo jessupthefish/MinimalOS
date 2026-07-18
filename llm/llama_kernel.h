@@ -15,6 +15,13 @@ void llama_unload_model(void);
 // Returns 1 if a model is currently loaded, 0 otherwise.
 int llama_is_loaded(void);
 
+// Exposes the loaded model's token embedding table for nlp/nlp.c's
+// embedding-similarity intent matching. Returns NULL/0 if nothing is
+// loaded. The table is vocab_size rows of llama_get_embedding_dim()
+// floats each, row-major, indexed by token id.
+const float* llama_get_embedding_table(void);
+int llama_get_embedding_dim(void);
+
 // Reseeds the sampler's PRNG. Callers (kernel/shell.c) pass something like
 // the current tick count so repeated generations don't produce identical
 // output - llm/ deliberately has no dependency on kernel/timer.h, so it

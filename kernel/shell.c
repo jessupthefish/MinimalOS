@@ -19,6 +19,7 @@
 #include "../drivers/mouse.h"
 #include "../gui/text.h"
 #include "../gui/gui.h"
+#include "../nlp/nlp.h"
 
 static char input_buffer[512];
 static unsigned int input_pos = 0;
@@ -337,6 +338,8 @@ void eval_command(const char *cmd) {
     while (*cmd == ' ' || *cmd == '\n') cmd++;
 
     if (strcmp(cmd, "help") == 0) {
+        print_string("You can also just say what you want in plain English,\n");
+        print_string("e.g. 'move to desktop' or 'make a folder called notes'.\n\n");
         print_string("Available commands:\n");
         print_string("  help     - Show this help\n");
         print_string("  clear    - Clear screen\n");
@@ -1031,10 +1034,79 @@ void eval_command(const char *cmd) {
         }
         print_string("Mouse test done.\n");
 
+    } else if (strcmp(cmd, "nlp-test") == 0) {
+        // Hidden diagnostic: runs a phrase set through nlp_try_translate()
+        // against expected translations, reporting layer 1 (pattern) and
+        // layer 2 (embedding similarity) pass/fail counts separately - how
+        // layer 2's real accuracy gets measured instead of assumed. The
+        // layer 2 cases are deliberately worded to avoid every layer 1
+        // trigger phrase, so a pass there only happens if the embedding
+        // layer is actually doing the work.
+        static const struct { const char *input; const char *expected; } layer1_cases[] = {
+            {"move to Desktop", "cd Desktop"},
+            {"go to Documents", "cd Documents"},
+            {"make a folder called Photos", "mkdir Photos"},
+            {"create a file called notes.txt", "touch notes.txt"},
+            {"show me notes.txt", "cat notes.txt"},
+            {"delete notes.txt", "rm notes.txt"},
+            {"copy a.txt to b.txt", "cp a.txt b.txt"},
+            {"rename a.txt to c.txt", "mv a.txt c.txt"},
+            {"list files", "lsm"},
+            {"how much memory", "meminfo"},
+            {"clear the screen", "clear"},
+            {"say hello", "echo hello"},
+            {"go back", "cd .."},
+        };
+        static const struct { const char *input; const char *expected; } layer2_cases[] = {
+            {"take me to the Desktop", "cd Desktop"},
+            {"I want to see notes.txt", "cat notes.txt"},
+            {"erase notes.txt", "rm notes.txt"},
+            {"duplicate a.txt into b.txt", "cp a.txt b.txt"},
+            {"get me into the Documents folder", "cd Documents"},
+        };
+
+        print_string("Layer 1 (pattern):\n");
+        int pass1 = 0;
+        int n1 = sizeof(layer1_cases) / sizeof(layer1_cases[0]);
+        for (int i = 0; i < n1; i++) {
+            char out[NLP_OUT_SIZE];
+            int ok = nlp_try_translate(layer1_cases[i].input, out) && strcmp(out, layer1_cases[i].expected) == 0;
+            print_string(ok ? "  OK   " : "  FAIL ");
+            print_string(layer1_cases[i].input);
+            print_string(" -> ");
+            print_string(ok ? out : "(no match)");
+            print_string("\n");
+            if (ok) pass1++;
+        }
+        print_string("Layer 1: "); print_dec((uint32_t)pass1); print_string("/"); print_dec((uint32_t)n1); print_string("\n\n");
+
+        print_string("Layer 2 (embedding similarity):\n");
+        int pass2 = 0;
+        int n2 = sizeof(layer2_cases) / sizeof(layer2_cases[0]);
+        for (int i = 0; i < n2; i++) {
+            char out[NLP_OUT_SIZE];
+            int ok = nlp_try_translate(layer2_cases[i].input, out) && strcmp(out, layer2_cases[i].expected) == 0;
+            print_string(ok ? "  OK   " : "  FAIL ");
+            print_string(layer2_cases[i].input);
+            print_string(" -> ");
+            print_string(ok ? out : "(no match)");
+            print_string("\n");
+            if (ok) pass2++;
+        }
+        print_string("Layer 2: "); print_dec((uint32_t)pass2); print_string("/"); print_dec((uint32_t)n2); print_string("\n");
+
     } else if (cmd[0] != '\0') {
-        print_string("Unknown command: ");
-        print_string(cmd);
-        print_string("\n");
+        char translated[NLP_OUT_SIZE];
+        if (nlp_try_translate(cmd, translated)) {
+            print_string("-> ");
+            print_string(translated);
+            print_string("\n");
+            eval_command(translated);
+        } else {
+            print_string("Unknown command: ");
+            print_string(cmd);
+            print_string("\n");
+        }
     }
 }
 
