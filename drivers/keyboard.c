@@ -10,6 +10,8 @@ static volatile char kb_buffer[KB_BUFFER_SIZE];
 static volatile unsigned int kb_head = 0;
 static volatile unsigned int kb_tail = 0;
 static int shift_pressed = 0;
+static int extended_prefix = 0; // set after seeing the 0xE0 byte that
+                                 // precedes arrow/Home/End scancodes
 
 static const char scancode_to_ascii[] = {
     0, 0, '1', '2', '3', '4', '5', '6', '7', '8', '9', '0', '-', '=', '\b',
@@ -39,6 +41,30 @@ static void kb_buffer_push(char c) {
 static void keyboard_irq_handler(registers_t *regs) {
     (void)regs;
     unsigned char c = (unsigned char)inb(0x60);
+
+    if (c == 0xE0) {
+        extended_prefix = 1;
+        return;
+    }
+
+    if (extended_prefix) {
+        extended_prefix = 0;
+        if (c & 0x80) {
+            return; // key-release of an extended key - ignore
+        }
+        char special;
+        switch (c) {
+            case 0x48: special = KEY_UP;    break;
+            case 0x50: special = KEY_DOWN;  break;
+            case 0x4B: special = KEY_LEFT;  break;
+            case 0x4D: special = KEY_RIGHT; break;
+            case 0x47: special = KEY_HOME;  break;
+            case 0x4F: special = KEY_END;   break;
+            default: return; // unhandled extended scancode
+        }
+        kb_buffer_push(special);
+        return;
+    }
 
     if (c == 0x2A || c == 0x36) {
         shift_pressed = 1;

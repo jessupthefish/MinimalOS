@@ -15,6 +15,49 @@
 static char input_buffer[512];
 static unsigned int input_pos = 0;
 
+// Command history (up/down arrow recall only - not full mid-line editing).
+// Deliberately scoped this way: arbitrary-position cursor editing (left/
+// right arrow, insert/delete mid-line) needs precise terminal cursor-
+// position tracking across edits, which is real complexity for a first
+// pass; history recall only ever replaces the *whole* current line, so the
+// cursor is always at the end and the existing backspace-based erase
+// already does the right thing. drivers/keyboard.c decodes left/right/Home/
+// End too (KEY_LEFT etc.), ready for a future pass to wire up.
+#define MAX_HISTORY 16
+static char history[MAX_HISTORY][512];
+static int history_count = 0;
+static int history_next = 0;    // circular: next slot to write
+static int history_browse = 0;  // 0 = not browsing; N = N entries back from most recent
+
+static void history_add(const char *cmd) {
+    if (cmd[0] == '\0') {
+        return;
+    }
+    strncpy(history[history_next], cmd, sizeof(history[0]) - 1);
+    history[history_next][sizeof(history[0]) - 1] = '\0';
+    history_next = (history_next + 1) % MAX_HISTORY;
+    if (history_count < MAX_HISTORY) {
+        history_count++;
+    }
+}
+
+// Replaces the currently-displayed (and always cursor-at-end) input line
+// with new_content: backspaces back to the prompt, prints new_content.
+static void redraw_input(const char *new_content) {
+    for (unsigned int i = 0; i < input_pos; i++) {
+        print_char('\b');
+    }
+    unsigned int len = strlen(new_content);
+    if (len > sizeof(input_buffer) - 1) {
+        len = sizeof(input_buffer) - 1;
+    }
+    for (unsigned int i = 0; i < len; i++) {
+        input_buffer[i] = new_content[i];
+        print_char(new_content[i]);
+    }
+    input_pos = len;
+}
+
 //Filesystem Helper
 static void file_list_callback(const char *name, uint32_t size) {
     print_string("  ");
@@ -279,6 +322,7 @@ void shell_run(void) {
     while (1) {
         print_string("> ");
         input_pos = 0;
+        history_browse = 0;
 
         while (1) {
             char c = get_char();
@@ -288,6 +332,7 @@ void shell_run(void) {
                 input_buffer[input_pos] = '\0';
 
                 if (input_buffer[0] != '\0') {
+                    history_add(input_buffer);
                     eval_command(input_buffer);
                 }
                 break;
@@ -295,6 +340,21 @@ void shell_run(void) {
                 if (input_pos > 0) {
                     input_pos--;
                     print_char('\b');
+                }
+            } else if (c == KEY_UP) {
+                if (history_browse < history_count) {
+                    history_browse++;
+                    int idx = (history_next - history_browse + MAX_HISTORY) % MAX_HISTORY;
+                    redraw_input(history[idx]);
+                }
+            } else if (c == KEY_DOWN) {
+                if (history_browse > 1) {
+                    history_browse--;
+                    int idx = (history_next - history_browse + MAX_HISTORY) % MAX_HISTORY;
+                    redraw_input(history[idx]);
+                } else if (history_browse == 1) {
+                    history_browse = 0;
+                    redraw_input(""); // back to a fresh, empty line
                 }
             } else if (c >= 32 && c < 127 && input_pos < 511) {
                 input_buffer[input_pos++] = c;
