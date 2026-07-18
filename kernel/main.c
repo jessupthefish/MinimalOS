@@ -31,11 +31,22 @@ void kernel_main(void) {
     pic_remap(0x20, 0x28); // remap IRQs to 32-47, then mask all of them
     print_string("OK\n");
 
+    //Scheduler must exist before the timer is ever allowed to fire, since
+    //the timer callback now preempts via yield() on every tick (Phase 7b) -
+    //turns this very execution context into "the main task" in the
+    //round-robin ring. Deliberately placed before Timer/sti below, not
+    //after, for exactly this ordering reason.
+    print_string("  [*] Scheduler... ");
+    sched_init();
+    print_string("OK\n");
+
     //Timer: first point in this kernel's history where interrupts are ever
     //enabled. irq_init() wires vectors 32-47 to the IRQ dispatch stubs
     //without unmasking anything; timer_init() registers IRQ0's handler and
     //programs the PIT; only then do we unmask IRQ0 specifically and sti.
-    print_string("  [*] Timer (IRQ0)... ");
+    //timer_callback (kernel/timer.c) now calls yield() every tick, making
+    //this the point preemptive multitasking actually begins.
+    print_string("  [*] Timer (IRQ0, preemptive)... ");
     irq_init();
     timer_init(100);
     pic_unmask_irq(0);
@@ -53,13 +64,6 @@ void kernel_main(void) {
     //Initialize memory allocator
     print_string("  [*] Memory allocator... ");
     malloc_init();
-    print_string("OK\n");
-
-    //Scheduler: turns this very execution context into "the main task" -
-    //task_create()/yield() only work after this. Cooperative-only for now;
-    //Phase 7's preemptive follow-up hooks yield() into the timer callback.
-    print_string("  [*] Scheduler... ");
-    sched_init();
     print_string("OK\n");
 
     //Initialize filesystem

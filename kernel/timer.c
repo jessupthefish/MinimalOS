@@ -1,6 +1,7 @@
 #include "timer.h"
 #include "irq.h"
 #include "idt.h"
+#include "sched.h"
 #include "../drivers/io.h"
 
 #define PIT_CHANNEL0 0x40
@@ -9,9 +10,17 @@
 
 static volatile uint32_t tick_count = 0;
 
+// Called on every PIT tick (100Hz - a 10ms quantum). yield() here is safe
+// even deep inside this IRQ0 handler's call chain: the interrupted task's
+// full ISR frame is already sitting on its own stack below where switch_to
+// starts saving (see kernel/switch.asm's comment), so switching away and
+// back later resumes correctly via the original iret. With only the main
+// task in the ring (the common case until something calls task_create),
+// yield() is a cheap no-op - see kernel/sched.c.
 static void timer_callback(registers_t *regs) {
     (void)regs;
     tick_count++;
+    yield();
 }
 
 void timer_init(uint32_t frequency) {

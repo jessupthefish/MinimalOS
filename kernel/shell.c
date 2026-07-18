@@ -50,6 +50,23 @@ static void demo_task_b(void) {
     while (1) { yield(); }
 }
 
+// Background LLM generation ("llm chatbg <prompt>"): the killer-feature
+// deliverable for Phase 7's preemptive scheduler. task_create() only
+// supports zero-argument entry points, so the prompt is stashed in this
+// static buffer before spawning the task rather than threading it through a
+// real argument - a single background generation at a time is all this
+// phase needs to demonstrate, not a general task-argument mechanism.
+// llama_generate() itself never calls yield() anywhere in its generation
+// loop, so this only works at all if the timer's preemption (kernel/
+// timer.c) is genuinely interrupting it, not falling back to cooperative
+// switching - the shell staying responsive while this runs is the real proof.
+static char bg_llm_prompt[256];
+
+static void bg_llm_task_entry(void) {
+    llama_generate(bg_llm_prompt, 100);
+    while (1) { yield(); }
+}
+
 //Command Processing
 void eval_command(const char *cmd) {
     while (*cmd == ' ' || *cmd == '\n') cmd++;
@@ -176,10 +193,29 @@ void eval_command(const char *cmd) {
             const char *prompt = subcmd + 5;
             llama_generate(prompt, 100);
 
+        } else if (strncmp(subcmd, "chatbg ", 7) == 0) {
+            const char *prompt = subcmd + 7;
+            size_t len = strlen(prompt);
+            if (len >= sizeof(bg_llm_prompt)) {
+                len = sizeof(bg_llm_prompt) - 1;
+            }
+            for (size_t i = 0; i < len; i++) {
+                bg_llm_prompt[i] = prompt[i];
+            }
+            bg_llm_prompt[len] = '\0';
+
+            if (task_create("llm-bg", bg_llm_task_entry) == NULL) {
+                print_string("Error: too many tasks already running\n");
+            } else {
+                print_string("Started background generation (task 'llm-bg').\n");
+                print_string("Shell stays responsive - try other commands now.\n");
+            }
+
         } else if (strcmp(subcmd, "help") == 0) {
             print_string("LLM commands:\n");
-            print_string("  llm load <model>  - Load a model file\n");
-            print_string("  llm chat <prompt> - Generate text\n");
+            print_string("  llm load <model>    - Load a model file\n");
+            print_string("  llm chat <prompt>   - Generate text\n");
+            print_string("  llm chatbg <prompt> - Generate in the background\n");
 
         } else {
             print_string("Unknown llm command. Try 'llm help'\n");
@@ -209,6 +245,19 @@ void eval_command(const char *cmd) {
         // should show A finished at '9', row 21 should show B mid-progress
         // (not '9' and not blank) if round-robin switching is really
         // interleaving them rather than running one to completion first.
+        //
+        // clear_screen() first is required, not cosmetic: vga_put_at()
+        // writes to a fixed hardware row, but the console scrolls as text
+        // prints. Without resetting the cursor to row 0 here, enough prior
+        // output (e.g. running a few other commands first) scrolls earlier
+        // text up into rows 20-21, where the demo tasks' single-character
+        // writes then corrupt column 10 of whatever scrolled there - this
+        // was caught as a real, reproducible bug during Phase 7 testing
+        // before this clear_screen() call was added. It's a bug in this
+        // demo's fixed-coordinate visualization, not in the scheduler
+        // itself (confirmed separately: the digit values it eventually
+        // produces are always mathematically correct).
+        clear_screen();
         print_string("Spawning 2 tasks (A:10 iters, B:20), stopping mid-way...\n");
         task_create("demo-a", demo_task_a);
         task_create("demo-b", demo_task_b);
