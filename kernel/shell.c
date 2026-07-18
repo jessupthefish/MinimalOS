@@ -18,6 +18,7 @@
 #include "../drivers/pci.h"
 #include "../drivers/mouse.h"
 #include "../gui/text.h"
+#include "../gui/gui.h"
 
 static char input_buffer[512];
 static unsigned int input_pos = 0;
@@ -226,6 +227,44 @@ static float parse_prompt_temp(const char *rest, const char **prompt_out) {
 }
 
 //Command Processing
+// GUI Phase D checkpoint: one placeholder window with a button, to verify
+// title-bar dragging and button clicks before GUI Phase E replaces this
+// with the real demo windows. The click count is drawn into the window's
+// own content each frame (on_draw), which doubles as a check that a
+// window's dynamic content redraw mechanism works correctly.
+static int gui_demo_click_count = 0;
+
+static void gui_demo_button_clicked(void) {
+    gui_demo_click_count++;
+}
+
+// Minimal decimal-to-string conversion for GUI text (gui_draw_string wants
+// a string, unlike print_dec which writes straight to the VGA text-mode
+// console this kernel already has elsewhere).
+static void dec_to_str(uint32_t n, char *out) {
+    char tmp[11];
+    int i = 0;
+    if (n == 0) { out[0] = '0'; out[1] = '\0'; return; }
+    while (n > 0) { tmp[i++] = '0' + (n % 10); n /= 10; }
+    int j = 0;
+    while (i > 0) { out[j++] = tmp[--i]; }
+    out[j] = '\0';
+}
+
+static void gui_demo_draw(window_t *self) {
+    char buf[16];
+    dec_to_str((uint32_t)gui_demo_click_count, buf);
+    gui_draw_string(self->x + 10, self->y + GUI_TITLEBAR_HEIGHT + 32, "Clicks:", 0, -1);
+    gui_draw_string(self->x + 74, self->y + GUI_TITLEBAR_HEIGHT + 32, buf, 0, -1);
+}
+
+static void gui_demo_run(void) {
+    gui_init();
+    window_t *w = gui_add_window(40, 40, 120, 70, "Demo", gui_demo_draw);
+    gui_add_button(w, 10, 10, 60, 16, "Click", gui_demo_button_clicked);
+    gui_run();
+}
+
 void eval_command(const char *cmd) {
     while (*cmd == ' ' || *cmd == '\n') cmd++;
 
@@ -243,6 +282,7 @@ void eval_command(const char *cmd) {
         print_string("  gfx-demo - VGA mode 13h graphics demo\n");
         print_string("  beep     - PC speaker beep (880Hz, ~300ms)\n");
         print_string("  lspci    - List PCI devices\n");
+        print_string("  gui      - Mouse-driven desktop (Esc or Quit to exit)\n");
         print_string("  lsm      - List MinFS (writable) filesystem\n");
         print_string("  mkdir <name>       - Create a directory in MinFS\n");
         print_string("  touch <name>       - Create an empty file in MinFS\n");
@@ -794,6 +834,13 @@ void eval_command(const char *cmd) {
         // whether networking ever gets built on top of it.
         print_string("Scanning PCI bus...\n");
         pci_scan(pci_list_callback);
+
+    } else if (strcmp(cmd, "gui") == 0) {
+        // Mouse-driven desktop (gui/gui.c): drag windows by their titlebar,
+        // click buttons, Esc or the Quit button to return here. Demo
+        // content is wired up in kernel/main.c-adjacent setup - see
+        // gui_demo_run() below.
+        gui_demo_run();
 
     } else if (strcmp(cmd, "exit") == 0) {
         print_string("Halting system...\n");

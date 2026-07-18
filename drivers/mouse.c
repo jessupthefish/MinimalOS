@@ -87,6 +87,20 @@ void mouse_init(void) {
     mouse_write(0xF6); mouse_read(); // set defaults, consume ack (0xFA)
     mouse_write(0xF4); mouse_read(); // enable data reporting (streaming), consume ack
 
+    // The mouse can start streaming movement packets immediately once
+    // reporting is enabled, before IRQ12 is ever unmasked (that happens
+    // later, back in kernel_main). Any bytes it sends in that window sit in
+    // the PS/2 controller's output buffer until the IRQ handler eventually
+    // reads them - which, without this drain, means the handler's very
+    // first read can land on an arbitrary byte instead of true packet byte
+    // 0, permanently desyncing the 3-byte packet framing for the rest of
+    // the session (observed: a stray 0xFA read as a flags byte, which by
+    // coincidence always trips the overflow-discard check, silently
+    // zeroing every reported movement from then on).
+    while (inb(PS2_STATUS) & 0x01) {
+        inb(PS2_DATA);
+    }
+
     irq_install_handler(12, mouse_irq_handler);
 }
 
