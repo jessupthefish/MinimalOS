@@ -1,9 +1,11 @@
 #include "../drivers/vga_text.h"
 #include "../drivers/serial.h"
+#include "../drivers/pic.h"
 #include "../fs/fs.h"
 #include "../mm/pmm.h"
 #include "../llm/llama_kernel.h"
 #include "shell.h"
+#include "idt.h"
 
 void kernel_main(void) {
     serial_init();
@@ -16,6 +18,14 @@ void kernel_main(void) {
     print_string("==============\n\n");
 
     print_string("Initializing systems...\n");
+
+    //Set up exception handling before anything else that could fault -
+    //remains no-sti (interrupts stay globally off; only synchronous CPU
+    //exceptions can fire from here, not external IRQs).
+    print_string("  [*] IDT + exceptions... ");
+    idt_init();
+    pic_remap(0x20, 0x28); // remap IRQs to 32-47, then mask all of them
+    print_string("OK\n");
 
     //Initialize memory allocator
     print_string("  [*] Memory allocator... ");

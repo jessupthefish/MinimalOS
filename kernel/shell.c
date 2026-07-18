@@ -157,6 +157,15 @@ void eval_command(const char *cmd) {
         // be regression-tested after every later phase touches serial/VGA.
         panic("manual panic-test command");
 
+    } else if (strcmp(cmd, "exc-test") == 0) {
+        // Hidden diagnostic: deliberately trigger a CPU exception (#DE,
+        // vector 0) to regression-test the IDT/ISR path. volatile forces a
+        // real idiv at runtime instead of being folded away at compile time.
+        volatile int a = 1;
+        volatile int b = 0;
+        volatile int c = a / b;
+        (void)c;
+
     } else if (cmd[0] != '\0') {
         print_string("Unknown command: ");
         print_string(cmd);

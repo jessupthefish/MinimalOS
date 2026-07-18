@@ -22,8 +22,12 @@ MAX_STAGE2_SECTORS := 16
 
 C_SRCS := $(wildcard kernel/*.c drivers/*.c fs/*.c mm/*.c llm/*.c lib/*.c userland/*.c)
 C_OBJS := $(C_SRCS:.c=.o)
-ASM_ENTRY_OBJ := kernel/entry.o
-ALL_OBJS := $(ASM_ENTRY_OBJ) $(C_OBJS)
+# kernel/*.asm (entry.asm, isr.asm, ...) assemble to elf32 objects and link
+# alongside the C objects. boot/*.asm is separate - raw flat binaries, not
+# linked into kernel.elf at all (see the boot.bin/stage2.bin rules below).
+ASM_SRCS := $(wildcard kernel/*.asm)
+ASM_OBJS := $(ASM_SRCS:.asm=.o)
+ALL_OBJS := $(ASM_OBJS) $(C_OBJS)
 DEPS := $(C_OBJS:.o=.d)
 
 .PHONY: all image run test clean
@@ -60,7 +64,7 @@ stage2.bin: boot/stage2.asm
 	fi; \
 	echo "Stage2 size OK: $$size bytes ($$sectors/$(MAX_STAGE2_SECTORS) sectors)"
 
-kernel/entry.o: kernel/entry.asm
+kernel/%.o: kernel/%.asm
 	$(NASM) -f elf32 $< -o $@
 
 %.o: %.c
