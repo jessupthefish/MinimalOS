@@ -649,11 +649,50 @@ void eval_command(const char *cmd) {
                 print_string("Shell stays responsive - try other commands now.\n");
             }
 
+        } else if (strcmp(subcmd, "unload") == 0) {
+            // Frees the current model's memory without loading a
+            // replacement - llama_load_model() already frees the previous
+            // model internally before loading a new one (fixed this phase:
+            // it never used to), so this is mostly useful to reclaim memory
+            // between sessions rather than something you need before "llm
+            // load" specifically.
+            if (!llama_is_loaded()) {
+                print_string("No model currently loaded.\n");
+            } else {
+                llama_unload_model();
+                print_string("Model unloaded.\n");
+            }
+
+        } else if (strcmp(subcmd, "models") == 0) {
+            print_string("Bundled model files:\n");
+            fs_list(file_list_callback);
+            print_string("(loaded via 'llm load <name>'; only one model resident at a time)\n");
+
+        } else if (strcmp(subcmd, "demo-tool") == 0) {
+            // Deterministic demo of the tool-use marker mechanism: forces
+            // the model's first few generated tokens to literally be
+            // "[[MEMINFO]]" (stories15M isn't instruction-tuned, so it
+            // won't reliably choose to emit this on its own - the point
+            // here is the interception mechanism, not the model's
+            // judgment). Watch for the kernel splicing " heap=496MB free "
+            // into the output mid-generation and the model continuing from
+            // that injected context afterward.
+            if (!llama_is_loaded()) {
+                print_string("Error: no model loaded (try 'llm load stories15m.bin' first)\n");
+            } else {
+                llama_debug_force_tool_marker();
+                llama_set_seed(timer_get_ticks());
+                llama_generate("The kernel status is ", 60, 0.0f);
+            }
+
         } else if (strcmp(subcmd, "help") == 0) {
             print_string("LLM commands:\n");
-            print_string("  llm load <model>          - Load a model file\n");
+            print_string("  llm load <model>          - Load a model file (frees any previous one)\n");
+            print_string("  llm unload                - Free the current model's memory\n");
+            print_string("  llm models                - List bundled model files\n");
             print_string("  llm chat [-t N] <prompt>   - Generate text (N=temperature, e.g. 0.8)\n");
             print_string("  llm chatbg [-t N] <prompt> - Generate in the background\n");
+            print_string("  llm demo-tool             - Deterministic tool-use marker demo\n");
 
         } else {
             print_string("Unknown llm command. Try 'llm help'\n");

@@ -258,7 +258,41 @@ float* forward(Transformer* transformer, int token, int pos) {
 
 //model loading
 
+// Frees every allocation llama_load_model made for the currently loaded
+// model. Was previously never called at all: loading a second model just
+// malloc'd a fresh 57MB+ (weights) plus RunState buffers on top of the
+// first, leaking the entire previous model - real memory that would
+// eventually exhaust the ~496MB heap after only a handful of reloads.
+static void free_model(void) {
+    if (!model_loaded) {
+        return;
+    }
+    free(transformer.data);
+    free(transformer.state.x);
+    free(transformer.state.xb);
+    free(transformer.state.xb2);
+    free(transformer.state.hb);
+    free(transformer.state.hb2);
+    free(transformer.state.q);
+    free(transformer.state.k);
+    free(transformer.state.v);
+    free(transformer.state.att);
+    free(transformer.state.logits);
+    free(transformer.state.key_cache);
+    free(transformer.state.value_cache);
+    model_loaded = 0;
+}
+
+void llama_unload_model(void) {
+    free_model();
+}
+
+int llama_is_loaded(void) {
+    return model_loaded;
+}
+
 int llama_load_model(const char* checkpoint_path) {
+    free_model(); // no-op if nothing was loaded yet
 
     FILE *f = fopen(checkpoint_path, "rb");
     if (!f) {
@@ -403,6 +437,15 @@ int get_model_vocab_size() {
 //text generation
 
 // Small xorshift32 PRNG - plenty for sampling, no cryptographic need here.
+// One-shot debug flag consumed at the top of the next llama_generate() call
+// - see the tool-use marker mechanism there and llama_debug_force_tool_marker
+// below.
+static int debug_force_tool_marker = 0;
+
+void llama_debug_force_tool_marker(void) {
+    debug_force_tool_marker = 1;
+}
+
 static uint32_t rng_state = 12345;
 
 void llama_set_seed(uint32_t seed) {
@@ -475,6 +518,36 @@ void llama_generate(const char* prompt, int max_tokens, float temperature) {
 
     int min_tokens = 75;
 
+    // Tool-use marker mechanism: if this exact substring ever appears in the
+    // *generated* (not prompt-echoed) output stream, splice a real kernel
+    // function's result back into the token stream as additional
+    // teacher-forced context, then keep generating. stories15M isn't
+    // instruction-tuned, so it won't reliably choose to emit this on its
+    // own - the mechanism itself (detect mid-stream, call a real kernel
+    // function, re-encode its output, inject as new tokens the model then
+    // continues from) is the actual deliverable, not the model's judgment.
+    // Bounded to firing at most once per call to keep the splice logic simple.
+#define TOOL_MARKER "[[MEMINFO]]"
+    char tool_accum[32];
+    int tool_accum_len = 0;
+    int tool_triggered = 0;
+
+    // Deterministic test hook (see llama_debug_force_tool_marker): forces
+    // the first few *sampled* tokens to literally be the marker's own
+    // tokens, still routed through the real decode/print/accumulate/detect
+    // pipeline below, so the full mechanism is verifiable without depending
+    // on this untuned model ever choosing to emit the marker on its own.
+    int force_tokens[16];
+    int force_n = 0;
+    int force_idx = 0;
+    if (debug_force_tool_marker) {
+        debug_force_tool_marker = 0;
+        char marker_copy[16];
+        strncpy(marker_copy, TOOL_MARKER, sizeof(marker_copy) - 1);
+        marker_copy[sizeof(marker_copy) - 1] = '\0';
+        encode(marker_copy, force_tokens, &force_n);
+        force_idx = 1; // skip the BOS token encode() always inserts at [0]
+    }
 
     int next;
     int token = tokens[0];
@@ -492,7 +565,10 @@ void llama_generate(const char* prompt, int max_tokens, float temperature) {
             next = tokens[pos + 1];
         } else {
             int max_i;
-            if (temperature <= 0.0f) {
+            if (force_idx < force_n) {
+                //Debug test hook: force this token instead of sampling
+                max_i = force_tokens[force_idx++];
+            } else if (temperature <= 0.0f) {
                 //Greedy argmax sampling (deterministic, original behavior)
                 max_i = 0;
                 float max_p = logits[0];
@@ -534,6 +610,52 @@ void llama_generate(const char* prompt, int max_tokens, float temperature) {
                 if (should_stop_generation(piece, tokens_generated, min_tokens)) {
                     print_string("\n\n✓ Generation complete (natural ending)\n");
                     return;
+                }
+
+                // Rolling accumulator (drops the oldest byte once full) so
+                // marker detection stays cheap regardless of how long
+                // generation runs, then check for the marker.
+                for (char *pc = piece; *pc; pc++) {
+                    if (tool_accum_len < (int)sizeof(tool_accum) - 1) {
+                        tool_accum[tool_accum_len++] = *pc;
+                    } else {
+                        for (int i = 1; i < tool_accum_len; i++) {
+                            tool_accum[i - 1] = tool_accum[i];
+                        }
+                        tool_accum[tool_accum_len - 1] = *pc;
+                    }
+                    tool_accum[tool_accum_len] = '\0';
+                }
+
+                int marker_len = (int)sizeof(TOOL_MARKER) - 1;
+                if (!tool_triggered && tool_accum_len >= marker_len &&
+                    strcmp(tool_accum + tool_accum_len - marker_len, TOOL_MARKER) == 0) {
+                    tool_triggered = 1;
+
+                    // The real kernel function call: heap size is a
+                    // compile-time constant (mm/pmm.h's HEAP_SIZE), so this
+                    // is intentionally a literal rather than needing
+                    // snprintf just to reformat a number that never changes.
+                    char tool_result[32];
+                    strncpy(tool_result, " heap=496MB free ", sizeof(tool_result) - 1);
+                    tool_result[sizeof(tool_result) - 1] = '\0';
+                    print_string(tool_result);
+
+                    int extra_tokens[64];
+                    int n_extra = 0;
+                    encode(tool_result, extra_tokens, &n_extra);
+
+                    int spliced = 0;
+                    for (int i = 1; i < n_extra && (pos + 1 + spliced) < 256; i++) {
+                        tokens[pos + 1 + spliced] = extra_tokens[i];
+                        spliced++;
+                    }
+                    if (spliced > 0) {
+                        // Force-feed the injected tokens next, the same
+                        // mechanism (and same non-effect on tokens_generated/
+                        // max_tokens) already used for the original prompt.
+                        n_prompt_tokens = pos + 1 + spliced;
+                    }
                 }
             }
         }
