@@ -104,10 +104,48 @@ static void demo_task_b(void) {
 // timer.c) is genuinely interrupting it, not falling back to cooperative
 // switching - the shell staying responsive while this runs is the real proof.
 static char bg_llm_prompt[256];
+static float bg_llm_temperature = 0.0f;
 
 static void bg_llm_task_entry(void) {
-    llama_generate(bg_llm_prompt, 100);
+    llama_generate(bg_llm_prompt, 100, bg_llm_temperature);
     while (1) { yield(); }
+}
+
+// Parses an optional leading "-t <float> " flag (e.g. "-t 0.8 Once upon a
+// time"), returning the temperature (0.0f/greedy if no flag is present) via
+// return value and the remaining prompt text via *prompt_out. Simple
+// [-]digits[.digits] parser, no exponent notation - this freestanding libc
+// has no strtof and the full generality isn't needed for a shell flag.
+static float parse_prompt_temp(const char *rest, const char **prompt_out) {
+    float temperature = 0.0f;
+    if (strncmp(rest, "-t ", 3) == 0) {
+        rest += 3;
+        float sign = 1.0f;
+        if (*rest == '-') {
+            sign = -1.0f;
+            rest++;
+        }
+        float value = 0.0f;
+        while (*rest >= '0' && *rest <= '9') {
+            value = value * 10.0f + (*rest - '0');
+            rest++;
+        }
+        if (*rest == '.') {
+            rest++;
+            float frac = 0.1f;
+            while (*rest >= '0' && *rest <= '9') {
+                value += (*rest - '0') * frac;
+                frac *= 0.1f;
+                rest++;
+            }
+        }
+        temperature = sign * value;
+        if (*rest == ' ') {
+            rest++;
+        }
+    }
+    *prompt_out = rest;
+    return temperature;
 }
 
 //Command Processing
@@ -233,11 +271,14 @@ void eval_command(const char *cmd) {
             }
 
         } else if (strncmp(subcmd, "chat ", 5) == 0) {
-            const char *prompt = subcmd + 5;
-            llama_generate(prompt, 100);
+            const char *prompt;
+            float temperature = parse_prompt_temp(subcmd + 5, &prompt);
+            llama_set_seed(timer_get_ticks());
+            llama_generate(prompt, 100, temperature);
 
         } else if (strncmp(subcmd, "chatbg ", 7) == 0) {
-            const char *prompt = subcmd + 7;
+            const char *prompt;
+            bg_llm_temperature = parse_prompt_temp(subcmd + 7, &prompt);
             size_t len = strlen(prompt);
             if (len >= sizeof(bg_llm_prompt)) {
                 len = sizeof(bg_llm_prompt) - 1;
@@ -247,6 +288,7 @@ void eval_command(const char *cmd) {
             }
             bg_llm_prompt[len] = '\0';
 
+            llama_set_seed(timer_get_ticks());
             if (task_create("llm-bg", bg_llm_task_entry) == NULL) {
                 print_string("Error: too many tasks already running\n");
             } else {
@@ -256,9 +298,9 @@ void eval_command(const char *cmd) {
 
         } else if (strcmp(subcmd, "help") == 0) {
             print_string("LLM commands:\n");
-            print_string("  llm load <model>    - Load a model file\n");
-            print_string("  llm chat <prompt>   - Generate text\n");
-            print_string("  llm chatbg <prompt> - Generate in the background\n");
+            print_string("  llm load <model>          - Load a model file\n");
+            print_string("  llm chat [-t N] <prompt>   - Generate text (N=temperature, e.g. 0.8)\n");
+            print_string("  llm chatbg [-t N] <prompt> - Generate in the background\n");
 
         } else {
             print_string("Unknown llm command. Try 'llm help'\n");

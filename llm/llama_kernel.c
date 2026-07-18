@@ -402,7 +402,43 @@ int get_model_vocab_size() {
 
 //text generation
 
-void llama_generate(const char* prompt, int max_tokens) {
+// Small xorshift32 PRNG - plenty for sampling, no cryptographic need here.
+static uint32_t rng_state = 12345;
+
+void llama_set_seed(uint32_t seed) {
+    rng_state = seed ? seed : 12345; // xorshift can't recover from a zero state
+}
+
+static uint32_t xorshift32(void) {
+    uint32_t x = rng_state;
+    x ^= x << 13;
+    x ^= x >> 17;
+    x ^= x << 5;
+    rng_state = x;
+    return x;
+}
+
+// Returns a float in [0, 1) using the top 24 bits (float32 has a 24-bit
+// mantissa including the implicit leading 1, so this is as much precision
+// as a float can represent anyway).
+static float rng_float(void) {
+    return (xorshift32() >> 8) * (1.0f / 16777216.0f);
+}
+
+// probs[0..n) must already be a normalized distribution (softmax output).
+static int sample_from_probs(float *probs, int n) {
+    float r = rng_float();
+    float cdf = 0.0f;
+    for (int i = 0; i < n; i++) {
+        cdf += probs[i];
+        if (r < cdf) {
+            return i;
+        }
+    }
+    return n - 1; // floating-point rounding fallback
+}
+
+void llama_generate(const char* prompt, int max_tokens, float temperature) {
     if (!model_loaded) {
         print_string("Error: No model loaded\n");
         return;
@@ -455,14 +491,24 @@ void llama_generate(const char* prompt, int max_tokens) {
             //Still consuming the prompt — teacher-force the next token
             next = tokens[pos + 1];
         } else {
-            //Greedy argmax sampling
-            int max_i = 0;
-            float max_p = logits[0];
-            for (int i = 1; i < transformer.config.vocab_size; i++) {
-                if (logits[i] > max_p) {
-                    max_p = logits[i];
-                    max_i = i;
+            int max_i;
+            if (temperature <= 0.0f) {
+                //Greedy argmax sampling (deterministic, original behavior)
+                max_i = 0;
+                float max_p = logits[0];
+                for (int i = 1; i < transformer.config.vocab_size; i++) {
+                    if (logits[i] > max_p) {
+                        max_p = logits[i];
+                        max_i = i;
+                    }
                 }
+            } else {
+                //Temperature-scaled sampling
+                for (int i = 0; i < transformer.config.vocab_size; i++) {
+                    logits[i] /= temperature;
+                }
+                softmax(logits, transformer.config.vocab_size);
+                max_i = sample_from_probs(logits, transformer.config.vocab_size);
             }
             next = max_i;
             tokens_generated++;
