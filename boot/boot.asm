@@ -1,12 +1,15 @@
 [BITS 16]
 [ORG 0x7C00]
 
-; Must match MAX_KERNEL_SECTORS in build.sh. The kernel is loaded at 0x1000,
-; and this boot sector itself is still resident (and running) at 0x7C00-0x7DFF
-; in real mode — so the read must not reach 0x7C00, or it clobbers this code
-; mid-execution and hangs. (0x7C00 - 0x1000) / 512 = 54 sectors is the hard
-; ceiling; 52 keeps a small margin below that.
-%define KERNEL_SECTORS 52
+; Stage 1 bootloader. Must fit in exactly 512 bytes (BIOS boot sector
+; constraint). Its only job is to load Stage 2 (which has real headroom to
+; do A20/protected-mode/extended-disk-read work) and jump to it, still in
+; real mode. See boot/stage2.asm for why the kernel no longer loads directly
+; at 0x1000 the way it used to.
+%define STAGE2_LOAD_SEG 0x0000
+%define STAGE2_LOAD_OFF 0x8000   ; physical 0x8000 - above this boot sector
+                                 ; (0x7C00-0x7DFF), no collision risk
+%define STAGE2_SECTORS  16       ; 8KB - generous headroom for stage2 code
 
 start:
     ;Set up segments
@@ -25,27 +28,23 @@ start:
     mov si, msg_loading
     call print
 
-    ;Load kernel from disk
-    mov bx, 0x1000      ; Load at 0x1000
+    ;Load stage2 from disk (LBA 1, right after this boot sector)
+    mov bx, STAGE2_LOAD_OFF
     mov dh, 0           ; Head 0
-    mov dl, [boot_drive]; Use saved boot drive
+    mov dl, [boot_drive]
     mov ch, 0           ; Cylinder 0
-    mov cl, 2           ; Sector 2
-    mov ah, 0x02        ; Read sectors
-    mov al, KERNEL_SECTORS ; Read KERNEL_SECTORS sectors (must match build.sh's MAX_KERNEL_SECTORS,
-                            ; and stay below the file table at LBA sector 100)
+    mov cl, 2            ; Sector 2 (LBA 1, 1-indexed CHS sector)
+    mov ah, 0x02
+    mov al, STAGE2_SECTORS
     int 0x13
     jc error
 
     mov si, msg_ok
     call print
 
-    cli
-    lgdt [gdt_desc]
-    mov eax, cr0
-    or al, 1
-    mov cr0, eax
-    jmp 0x08:start_pm
+    ; Jump into stage2, still in real mode. Pass the boot drive in dl.
+    mov dl, [boot_drive]
+    jmp STAGE2_LOAD_SEG:STAGE2_LOAD_OFF
 
 error:
     mov si, msg_error
@@ -64,37 +63,11 @@ print:
 .done:
     ret
 
-[BITS 32]
-start_pm:
-    mov ax, 0x10
-    mov ds, ax
-    mov es, ax
-    mov fs, ax
-    mov gs, ax
-    mov ss, ax
-    mov esp, 0x90000
-    jmp 0x1000
-
 ;Data
 boot_drive: db 0
-msg_loading: db 'Loading...', 0
+msg_loading: db 'Loading stage2...', 0
 msg_ok: db 'OK', 13, 10, 0
 msg_error: db 'ERROR!', 13, 10, 0
-
-;GDT
-gdt_start:
-    dq 0
-gdt_code:
-    dw 0xFFFF, 0
-    db 0, 0x9A, 0xCF, 0
-gdt_data:
-    dw 0xFFFF, 0
-    db 0, 0x92, 0xCF, 0
-gdt_end:
-
-gdt_desc:
-    dw gdt_end - gdt_start - 1
-    dd gdt_start
 
 times 510-($-$$) db 0
 dw 0xAA55

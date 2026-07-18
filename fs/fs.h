@@ -5,7 +5,11 @@
 #include <stddef.h>
 
 #define MAX_FILES 16
-#define FILE_TABLE_SECTOR 100
+// Sector 100 used to be safely past the kernel when it loaded at 0x1000 with
+// a 52-sector cap; now that the kernel loads at 1MB via boot/stage2.asm with
+// room for up to 900 sectors (see the Makefile), the file table has to move
+// further out so a growing kernel image can never collide with it on disk.
+#define FILE_TABLE_SECTOR 1000
 
 //File entry
 typedef struct {

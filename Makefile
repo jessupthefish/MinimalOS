@@ -5,13 +5,20 @@ NASM    := nasm
 
 CFLAGS  := -std=gnu11 -ffreestanding -nostdlib -O2 -Wall -MMD -MP
 
-# boot/boot.asm uses classic CHS INT 13h/AH=02h starting at sector 2 to load
-# the kernel at 0x1000, while the boot sector itself is still resident and
-# running at 0x7C00-0x7DFF; a read that reaches 0x7C00 clobbers the running
-# bootloader mid-execution. (0x7C00-0x1000)/512 = 54 sectors is the hard
-# ceiling, 52 keeps a small margin below that. Must match KERNEL_SECTORS in
-# boot/boot.asm.
-MAX_KERNEL_SECTORS := 52
+# The kernel loads at 1MB now (boot/stage2.asm stages it via BIOS extended
+# reads, then copies it up in protected mode - see that file for why). Stage2
+# always reads a fixed KERNEL_SECTORS_TOTAL ceiling regardless of the actual
+# kernel.bin size, so this guard exists to catch kernel.bin ever silently
+# growing past what stage2 will actually read (which would truncate it in
+# memory with no error) - not to gate boot itself. Must match
+# KERNEL_SECTORS_TOTAL in boot/stage2.asm, and must stay under 983 sectors
+# (LBA 17 where the kernel starts, up to LBA 1000 where the file table
+# starts - see scripts/mkimage.sh).
+MAX_KERNEL_SECTORS := 900
+
+# Stage2 itself must fit in the STAGE2_SECTORS sectors boot/boot.asm loads it
+# in (16 sectors / 8KB - generous headroom for what stage2.asm actually needs).
+MAX_STAGE2_SECTORS := 16
 
 C_SRCS := $(wildcard kernel/*.c drivers/*.c fs/*.c mm/*.c llm/*.c lib/*.c userland/*.c)
 C_OBJS := $(C_SRCS:.c=.o)
@@ -41,14 +48,26 @@ kernel.bin: kernel.elf
 boot.bin: boot/boot.asm
 	$(NASM) -f bin $< -o $@
 
+stage2.bin: boot/stage2.asm
+	$(NASM) -f bin $< -o $@
+	@size=$$(stat -f%z $@ 2>/dev/null || stat -c%s $@); \
+	sectors=$$(( (size + 511) / 512 )); \
+	if [ $$sectors -gt $(MAX_STAGE2_SECTORS) ]; then \
+		echo "ERROR: stage2.bin is $$size bytes ($$sectors sectors)," >&2; \
+		echo "       exceeding the $(MAX_STAGE2_SECTORS) sectors boot/boot.asm loads." >&2; \
+		echo "       Bump STAGE2_SECTORS in boot/boot.asm and MAX_STAGE2_SECTORS here." >&2; \
+		exit 1; \
+	fi; \
+	echo "Stage2 size OK: $$size bytes ($$sectors/$(MAX_STAGE2_SECTORS) sectors)"
+
 kernel/entry.o: kernel/entry.asm
 	$(NASM) -f elf32 $< -o $@
 
 %.o: %.c
 	$(CC) $(CFLAGS) -c $< -o $@
 
-image: boot.bin kernel.bin
-	./scripts/mkimage.sh boot.bin kernel.bin os.img
+image: boot.bin stage2.bin kernel.bin
+	./scripts/mkimage.sh boot.bin stage2.bin kernel.bin os.img
 
 run: image
 	qemu-system-i386 -m 1G -drive file=os.img,format=raw
@@ -57,7 +76,7 @@ test: image
 	./scripts/qemu-test.sh start
 
 clean:
-	rm -f kernel.elf kernel.bin boot.bin os.img
+	rm -f kernel.elf kernel.bin boot.bin stage2.bin os.img
 	rm -f $(ALL_OBJS) $(DEPS)
 
 -include $(DEPS)
