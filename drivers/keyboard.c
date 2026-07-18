@@ -95,3 +95,7 @@ char get_char(void) {
     kb_tail = (kb_tail + 1) % KB_BUFFER_SIZE;
     return c;
 }
+
+int keyboard_has_char(void) {
+    return kb_head != kb_tail;
+}

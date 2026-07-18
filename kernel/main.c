@@ -3,6 +3,7 @@
 #include "../drivers/pic.h"
 #include "../drivers/keyboard.h"
 #include "../drivers/vga_font.h"
+#include "../drivers/mouse.h"
 #include "../fs/fs.h"
 #include "../fs/minfs.h"
 #include "../mm/pmm.h"
@@ -66,6 +67,17 @@ void kernel_main(void) {
     print_string("  [*] Keyboard (IRQ1)... ");
     keyboard_init();
     pic_unmask_irq(1);
+    print_string("OK\n");
+
+    //Mouse: IRQ12 lives on the slave PIC, which is itself wired to the
+    //master PIC through IRQ2 (the cascade line, see drivers/pic.c's ICW3).
+    //pic_remap() masks everything at boot, and nothing before this point
+    //ever unmasks IRQ2 - without it, slave-PIC interrupts (IRQ8-15) can
+    //never reach the CPU no matter what pic_unmask_irq(12) does on its own.
+    print_string("  [*] Mouse (IRQ12, PS/2)... ");
+    mouse_init();
+    pic_unmask_irq(2);
+    pic_unmask_irq(12);
     print_string("OK\n");
 
     //Initialize memory allocator

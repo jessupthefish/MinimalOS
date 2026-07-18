@@ -10,6 +10,7 @@
 #   scripts/qemu-test.sh screenshot <out.png>
 #   scripts/qemu-test.sh keys <key> [key...]   # QEMU 'sendkey' names, space separated
 #   scripts/qemu-test.sh wait-for <string> [timeout_seconds]  # poll serial.log
+#   scripts/qemu-test.sh mouse <dx> <dy> [buttons]   # relative move, optional button mask (1=left,2=right,4=middle; 0 releases)
 #   scripts/qemu-test.sh stop
 
 set -euo pipefail
@@ -84,6 +85,23 @@ cmd_wait_for() {
     return 1
 }
 
+cmd_mouse() {
+    # Wraps QEMU's HMP mouse_move/mouse_button so PS/2 mouse verification
+    # stays screenshot-driven and scriptable, matching every other test in
+    # this harness. mouse_move sends relative deltas (no absolute pointing
+    # device like usb-tablet is attached), which QEMU's emulated i8042
+    # controller turns into standard PS/2 packets, the same path a real
+    # mouse's IRQ12 packets would take.
+    local dx="${1:?usage: qemu-test.sh mouse <dx> <dy> [buttons]}"
+    local dy="${2:?usage: qemu-test.sh mouse <dx> <dy> [buttons]}"
+    local buttons="${3:-}"
+    mon "mouse_move $dx $dy"
+    if [ -n "$buttons" ]; then
+        sleep 0.05
+        mon "mouse_button $buttons"
+    fi
+}
+
 cmd_stop() {
     if [ -S "$MONITOR_SOCK" ]; then
         mon "quit" || true
@@ -103,9 +121,10 @@ case "${1:-}" in
     screenshot) shift; cmd_screenshot "$@" ;;
     keys)       shift; cmd_keys "$@" ;;
     wait-for)   shift; cmd_wait_for "$@" ;;
+    mouse)      shift; cmd_mouse "$@" ;;
     stop)       shift; cmd_stop "$@" ;;
     *)
-        echo "usage: $0 {start [image]|screenshot <out.png>|keys <key...>|wait-for <string> [timeout]|stop}" >&2
+        echo "usage: $0 {start [image]|screenshot <out.png>|keys <key...>|wait-for <string> [timeout]|mouse <dx> <dy> [buttons]|stop}" >&2
         exit 1
         ;;
 esac

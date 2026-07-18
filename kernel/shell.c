@@ -16,6 +16,7 @@
 #include "sched.h"
 #include "../drivers/speaker.h"
 #include "../drivers/pci.h"
+#include "../drivers/mouse.h"
 
 static char input_buffer[512];
 static unsigned int input_pos = 0;
@@ -853,6 +854,32 @@ void eval_command(const char *cmd) {
             yield();
         }
         print_string("Done - row 20 should show 9 (A finished), row 21 mid-progress (B still running).\n");
+
+    } else if (strcmp(cmd, "mouse-test") == 0) {
+        // Hidden diagnostic: prints live x/y/buttons from the PS/2 mouse
+        // driver for a few seconds, or until a key is pressed. Isolated
+        // check for drivers/mouse.c before the GUI window manager is built
+        // on top of it - matches disk-test/sched-test's precedent of
+        // verifying a primitive standalone first.
+        print_string("Mouse test: move the mouse or click. Press any key to stop.\n");
+        mouse_state_t last = {-1, -1, 0xFF};
+        uint32_t start = timer_get_ticks();
+        while (timer_get_ticks() - start < 1000) { // ~10s at 100Hz
+            if (keyboard_has_char()) {
+                get_char();
+                break;
+            }
+            mouse_state_t s;
+            mouse_get_state(&s);
+            if (s.x != last.x || s.y != last.y || s.buttons != last.buttons) {
+                print_string("x="); print_dec((uint32_t)s.x);
+                print_string(" y="); print_dec((uint32_t)s.y);
+                print_string(" buttons="); print_dec((uint32_t)s.buttons);
+                print_string("\n");
+                last = s;
+            }
+        }
+        print_string("Mouse test done.\n");
 
     } else if (cmd[0] != '\0') {
         print_string("Unknown command: ");

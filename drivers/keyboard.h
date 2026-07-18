@@ -24,4 +24,10 @@ void keyboard_init(void);
 // return a KEY_* sentinel instead of an ASCII character - see above.
 char get_char(void);
 
+// Non-blocking peek: 1 if a key is waiting in the ring buffer, 0 otherwise.
+// get_char()'s hlt-blocking design can't be used inside a redraw loop (the
+// GUI event loop, kernel/main.c), which needs to check for a keypress
+// without ever stalling the frame.
+int keyboard_has_char(void);
+
 #endif
