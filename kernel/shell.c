@@ -15,6 +15,7 @@
 #include "timer.h"
 #include "sched.h"
 #include "../drivers/speaker.h"
+#include "../drivers/pci.h"
 
 static char input_buffer[512];
 static unsigned int input_pos = 0;
@@ -69,6 +70,24 @@ static void file_list_callback(const char *name, uint32_t size) {
     print_string(" (");
     print_dec(size);
     print_string(" bytes)\n");
+}
+
+static void pci_list_callback(const pci_device_t *dev) {
+    print_string("  ");
+    print_dec(dev->bus);
+    print_string(":");
+    print_dec(dev->device);
+    print_string(".");
+    print_dec(dev->function);
+    print_string(" vendor=");
+    print_hex(dev->vendor_id);
+    print_string(" device=");
+    print_hex(dev->device_id);
+    print_string(" class=");
+    print_hex(dev->class_code);
+    print_string(" subclass=");
+    print_hex(dev->subclass);
+    print_string("\n");
 }
 
 static void minfs_list_callback(const minfs_dirinfo_t *info) {
@@ -221,6 +240,7 @@ void eval_command(const char *cmd) {
         print_string("  llm      - LLM commands (load/chat)\n");
         print_string("  gfx-demo - VGA mode 13h graphics demo\n");
         print_string("  beep     - PC speaker beep (880Hz, ~300ms)\n");
+        print_string("  lspci    - List PCI devices\n");
         print_string("  lsm      - List MinFS (writable) filesystem\n");
         print_string("  mkdir <name>       - Create a directory in MinFS\n");
         print_string("  touch <name>       - Create an empty file in MinFS\n");
@@ -753,6 +773,18 @@ void eval_command(const char *cmd) {
         while (timer_get_ticks() - start < 30) { /* ~300ms at 100Hz */ }
         speaker_off();
         print_string("Done.\n");
+
+    } else if (strcmp(cmd, "lspci") == 0) {
+        // Brute-force scans every bus/device/function slot via config-space
+        // ports 0xCF8/0xCFC (drivers/pci.c) - Phase 12's PCI enumeration
+        // checkpoint. Deliberately stops here: the full e1000 NIC driver +
+        // ARP/ICMP stack this was meant to lead into is a much larger,
+        // higher-risk undertaking that the plan explicitly scoped as
+        // optional stretch work, and this enumeration alone is a complete,
+        // independently useful diagnostic (a real "lspci") regardless of
+        // whether networking ever gets built on top of it.
+        print_string("Scanning PCI bus...\n");
+        pci_scan(pci_list_callback);
 
     } else if (strcmp(cmd, "exit") == 0) {
         print_string("Halting system...\n");
