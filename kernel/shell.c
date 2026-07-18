@@ -14,6 +14,7 @@
 #include "panic.h"
 #include "timer.h"
 #include "sched.h"
+#include "../drivers/speaker.h"
 
 static char input_buffer[512];
 static unsigned int input_pos = 0;
@@ -219,6 +220,7 @@ void eval_command(const char *cmd) {
         print_string("  load     - Load file test\n");
         print_string("  llm      - LLM commands (load/chat)\n");
         print_string("  gfx-demo - VGA mode 13h graphics demo\n");
+        print_string("  beep     - PC speaker beep (880Hz, ~300ms)\n");
         print_string("  lsm      - List MinFS (writable) filesystem\n");
         print_string("  mkdir <name>       - Create a directory in MinFS\n");
         print_string("  touch <name>       - Create an empty file in MinFS\n");
@@ -731,6 +733,26 @@ void eval_command(const char *cmd) {
         vga_gfx_exit();
         clear_screen();
         print_string("Back in text mode.\n");
+
+    } else if (strcmp(cmd, "beep") == 0) {
+        // PC speaker beep via PIT channel 2 + port 0x61 (drivers/speaker.c).
+        // No optional frequency/duration args parsed here - keeps this a
+        // simple fixed-tone smoke test rather than a general tone-player.
+        // Duration is a busy-wait on timer_get_ticks() (100Hz) rather than a
+        // blocking sleep primitive, since this kernel doesn't have one.
+        //
+        // NOTE (low-confidence verification): the QEMU test harness this
+        // whole overnight build was verified through is screenshot/serial-log
+        // only, so there is no way to confirm audio actually plays - this
+        // command is verified by the fact that it programs the PIT/port
+        // 0x61 registers per the documented sequence and returns cleanly
+        // with no crash/hang, not by having heard a beep.
+        print_string("Beeping (880Hz, ~300ms)...\n");
+        speaker_on(880);
+        uint32_t start = timer_get_ticks();
+        while (timer_get_ticks() - start < 30) { /* ~300ms at 100Hz */ }
+        speaker_off();
+        print_string("Done.\n");
 
     } else if (strcmp(cmd, "exit") == 0) {
         print_string("Halting system...\n");
