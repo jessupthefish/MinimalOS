@@ -23,6 +23,19 @@
 static char input_buffer[512];
 static unsigned int input_pos = 0;
 
+// Current-directory state. Deliberately single-level: cwd_inode is always
+// either MINFS_ROOT_INODE or a directory found directly under root - "cd"
+// resolves target names against root, not against whatever cwd currently
+// is, so there's no need for a parent-pointer chain (which would mean
+// growing minfs_inode_t past its established 64-byte/8-per-sector layout,
+// real risk to an already-solid filesystem for a feature that, so far,
+// only needs root <-> one subdirectory). Every MinFS-touching command uses
+// cwd_inode instead of the MINFS_ROOT_INODE constant so "cd" actually
+// changes where files land; cwd_name is cached at cd-time purely so the
+// prompt can show it without a reverse inode->name lookup.
+static uint32_t cwd_inode = MINFS_ROOT_INODE;
+static char cwd_name[MINFS_MAX_NAME + 1] = "";
+
 // Command history (up/down arrow recall only - not full mid-line editing).
 // Deliberately scoped this way: arbitrary-position cursor editing (left/
 // right arrow, insert/delete mid-line) needs precise terminal cursor-
@@ -339,6 +352,7 @@ void eval_command(const char *cmd) {
         print_string("  lspci    - List PCI devices\n");
         print_string("  gui      - Mouse-driven desktop (Esc or Quit to exit)\n");
         print_string("  lsm      - List MinFS (writable) filesystem\n");
+        print_string("  cd <name>          - Change to a directory (cd .. or cd / for root)\n");
         print_string("  mkdir <name>       - Create a directory in MinFS\n");
         print_string("  touch <name>       - Create an empty file in MinFS\n");
         print_string("  write <name> <txt> - Write text to a MinFS file\n");
@@ -378,9 +392,9 @@ void eval_command(const char *cmd) {
             text[text_len] = '\0';
 
             const char *filename = redirect + 3;
-            uint32_t inode = minfs_lookup(MINFS_ROOT_INODE, filename);
+            uint32_t inode = minfs_lookup(cwd_inode, filename);
             if (inode == 0) {
-                inode = minfs_create(MINFS_ROOT_INODE, filename, MINFS_TYPE_FILE);
+                inode = minfs_create(cwd_inode, filename, MINFS_TYPE_FILE);
             }
             if (inode == 0) {
                 print_string("Error: couldn't create file\n");
@@ -465,17 +479,43 @@ void eval_command(const char *cmd) {
             }
         }
 
+    } else if (strcmp(cmd, "cd") == 0 || strcmp(cmd, "cd ..") == 0 || strcmp(cmd, "cd /") == 0) {
+        cwd_inode = MINFS_ROOT_INODE;
+        cwd_name[0] = '\0';
+
+    } else if (strncmp(cmd, "cd ", 3) == 0) {
+        // Single-level only: always resolves against root, not against
+        // whatever cwd currently is - see the cwd_inode comment near the
+        // top of this file for why.
+        const char *name = cmd + 3;
+        uint32_t inode = minfs_lookup(MINFS_ROOT_INODE, name);
+        if (inode == 0) {
+            print_string("Error: no such directory: ");
+            print_string(name);
+            print_string("\n");
+        } else if (minfs_type(inode) != MINFS_TYPE_DIR) {
+            print_string("Error: not a directory: ");
+            print_string(name);
+            print_string("\n");
+        } else {
+            cwd_inode = inode;
+            strncpy(cwd_name, name, MINFS_MAX_NAME);
+            cwd_name[MINFS_MAX_NAME] = '\0';
+        }
+
     } else if (strcmp(cmd, "lsm") == 0) {
-        // Lists MinFS root contents - a distinct command from "ls" (which
-        // lists the separate flat/read-only bundled-asset mechanism, see
-        // fs/fs.c) rather than merging the two, to avoid touching ls's
-        // already-tested behavior.
-        print_string("MinFS root:\n");
-        minfs_readdir(MINFS_ROOT_INODE, minfs_list_callback);
+        // Lists the current directory's contents - a distinct command from
+        // "ls" (which lists the separate flat/read-only bundled-asset
+        // mechanism, see fs/fs.c) rather than merging the two, to avoid
+        // touching ls's already-tested behavior.
+        print_string("MinFS ");
+        print_string(cwd_inode == MINFS_ROOT_INODE ? "root" : cwd_name);
+        print_string(":\n");
+        minfs_readdir(cwd_inode, minfs_list_callback);
 
     } else if (strncmp(cmd, "mkdir ", 6) == 0) {
         const char *name = cmd + 6;
-        if (minfs_create(MINFS_ROOT_INODE, name, MINFS_TYPE_DIR) == 0) {
+        if (minfs_create(cwd_inode, name, MINFS_TYPE_DIR) == 0) {
             print_string("Error: couldn't create directory (exists, or out of inodes)\n");
         } else {
             print_string("Created.\n");
@@ -483,7 +523,7 @@ void eval_command(const char *cmd) {
 
     } else if (strncmp(cmd, "touch ", 6) == 0) {
         const char *name = cmd + 6;
-        if (minfs_create(MINFS_ROOT_INODE, name, MINFS_TYPE_FILE) == 0) {
+        if (minfs_create(cwd_inode, name, MINFS_TYPE_FILE) == 0) {
             print_string("Error: couldn't create file (exists, or out of inodes)\n");
         } else {
             print_string("Created.\n");
@@ -491,7 +531,7 @@ void eval_command(const char *cmd) {
 
     } else if (strncmp(cmd, "rm ", 3) == 0) {
         const char *name = cmd + 3;
-        if (minfs_unlink(MINFS_ROOT_INODE, name) != 0) {
+        if (minfs_unlink(cwd_inode, name) != 0) {
             print_string("Error: file not found\n");
         } else {
             print_string("Removed.\n");
@@ -517,9 +557,9 @@ void eval_command(const char *cmd) {
             name[name_len] = '\0';
 
             const char *text = space + 1;
-            uint32_t inode = minfs_lookup(MINFS_ROOT_INODE, name);
+            uint32_t inode = minfs_lookup(cwd_inode, name);
             if (inode == 0) {
-                inode = minfs_create(MINFS_ROOT_INODE, name, MINFS_TYPE_FILE);
+                inode = minfs_create(cwd_inode, name, MINFS_TYPE_FILE);
             }
             if (inode == 0) {
                 print_string("Error: couldn't create file\n");
@@ -533,7 +573,7 @@ void eval_command(const char *cmd) {
 
     } else if (strncmp(cmd, "cat ", 4) == 0) {
         const char *name = cmd + 4;
-        uint32_t inode = minfs_lookup(MINFS_ROOT_INODE, name);
+        uint32_t inode = minfs_lookup(cwd_inode, name);
         if (inode == 0) {
             print_string("Error: file not found\n");
         } else {
@@ -561,13 +601,13 @@ void eval_command(const char *cmd) {
         if (split_two_names(cmd + 3, src_name, dst_name) != 0) {
             print_string("Usage: cp <src> <dst>\n");
         } else {
-            uint32_t src_inode = minfs_lookup(MINFS_ROOT_INODE, src_name);
+            uint32_t src_inode = minfs_lookup(cwd_inode, src_name);
             if (src_inode == 0) {
                 print_string("Error: source not found\n");
             } else {
-                uint32_t dst_inode = minfs_lookup(MINFS_ROOT_INODE, dst_name);
+                uint32_t dst_inode = minfs_lookup(cwd_inode, dst_name);
                 if (dst_inode == 0) {
-                    dst_inode = minfs_create(MINFS_ROOT_INODE, dst_name, MINFS_TYPE_FILE);
+                    dst_inode = minfs_create(cwd_inode, dst_name, MINFS_TYPE_FILE);
                 }
                 if (dst_inode == 0) {
                     print_string("Error: couldn't create destination\n");
@@ -583,19 +623,19 @@ void eval_command(const char *cmd) {
         if (split_two_names(cmd + 3, src_name, dst_name) != 0) {
             print_string("Usage: mv <src> <dst>\n");
         } else {
-            uint32_t src_inode = minfs_lookup(MINFS_ROOT_INODE, src_name);
+            uint32_t src_inode = minfs_lookup(cwd_inode, src_name);
             if (src_inode == 0) {
                 print_string("Error: source not found\n");
             } else {
-                uint32_t dst_inode = minfs_lookup(MINFS_ROOT_INODE, dst_name);
+                uint32_t dst_inode = minfs_lookup(cwd_inode, dst_name);
                 if (dst_inode == 0) {
-                    dst_inode = minfs_create(MINFS_ROOT_INODE, dst_name, MINFS_TYPE_FILE);
+                    dst_inode = minfs_create(cwd_inode, dst_name, MINFS_TYPE_FILE);
                 }
                 if (dst_inode == 0) {
                     print_string("Error: couldn't create destination\n");
                 } else {
                     minfs_copy_content(src_inode, dst_inode);
-                    minfs_unlink(MINFS_ROOT_INODE, src_name);
+                    minfs_unlink(cwd_inode, src_name);
                     print_string("Moved.\n");
                 }
             }
@@ -649,9 +689,9 @@ void eval_command(const char *cmd) {
             }
         }
 
-        uint32_t inode = minfs_lookup(MINFS_ROOT_INODE, filename);
+        uint32_t inode = minfs_lookup(cwd_inode, filename);
         if (inode == 0) {
-            inode = minfs_create(MINFS_ROOT_INODE, filename, MINFS_TYPE_FILE);
+            inode = minfs_create(cwd_inode, filename, MINFS_TYPE_FILE);
         }
         if (inode == 0) {
             print_string("Error: couldn't create file\n");
@@ -666,7 +706,7 @@ void eval_command(const char *cmd) {
         // Runs a MinFS file as a script: one shell command per line,
         // executed in order via a recursive eval_command call per line.
         const char *filename = (strncmp(cmd, "run ", 4) == 0) ? cmd + 4 : cmd + 7;
-        uint32_t inode = minfs_lookup(MINFS_ROOT_INODE, filename);
+        uint32_t inode = minfs_lookup(cwd_inode, filename);
         if (inode == 0) {
             print_string("Error: script not found\n");
         } else {
@@ -1025,6 +1065,9 @@ void shell_run(void) {
     print_string("\nType 'help' for commands\n\n");
 
     while (1) {
+        if (cwd_inode != MINFS_ROOT_INODE) {
+            print_string(cwd_name);
+        }
         print_string("> ");
         input_pos = 0;
         history_browse = 0;

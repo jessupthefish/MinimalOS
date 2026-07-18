@@ -111,6 +111,17 @@ void kernel_main(void) {
         print_string("OK (mounted existing)\n");
     }
 
+    // Demo directories for the natural-language interpreter ("move to
+    // desktop" needs a Desktop to move to) - created idempotently via a
+    // lookup first, so booting against an already-persisted image doesn't
+    // duplicate them.
+    if (minfs_lookup(MINFS_ROOT_INODE, "Desktop") == 0) {
+        minfs_create(MINFS_ROOT_INODE, "Desktop", MINFS_TYPE_DIR);
+    }
+    if (minfs_lookup(MINFS_ROOT_INODE, "Documents") == 0) {
+        minfs_create(MINFS_ROOT_INODE, "Documents", MINFS_TYPE_DIR);
+    }
+
     serial_write_string("KERNEL READY\n");
 
     shell_run();

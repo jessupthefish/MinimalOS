@@ -39,5 +39,6 @@ void minfs_readdir(uint32_t dir_inode, void (*callback)(const minfs_dirinfo_t *i
 int minfs_read(uint32_t inode, uint32_t offset, void *buf, uint32_t len);
 int minfs_write(uint32_t inode, uint32_t offset, const void *buf, uint32_t len);
 uint32_t minfs_size(uint32_t inode);
+uint8_t minfs_type(uint32_t inode); // MINFS_TYPE_FILE or MINFS_TYPE_DIR; MINFS_TYPE_FILE for an invalid inode
 
 #endif

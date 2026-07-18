@@ -285,6 +285,13 @@ uint32_t minfs_size(uint32_t inode) {
     return inode_cache[inode].size;
 }
 
+uint8_t minfs_type(uint32_t inode) {
+    if (inode == 0 || inode >= sb.inode_count) {
+        return MINFS_TYPE_FILE;
+    }
+    return (uint8_t)inode_cache[inode].type;
+}
+
 uint32_t minfs_lookup(uint32_t dir_inode, const char *name) {
     minfs_inode_t *dir = &inode_cache[dir_inode];
     uint32_t count = dir->size / sizeof(minfs_dirent_t);
