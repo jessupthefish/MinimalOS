@@ -10,12 +10,9 @@ extern void print_string(const char *str);
 extern void print_dec(uint32_t n);
 extern void print_hex(uint32_t n);
 
-int snprintf(char *str, size_t size, const char *format, ...) {
+int vsnprintf(char *str, size_t size, const char *format, va_list args) {
     if (!str || size == 0) return 0;
-    
-    va_list args;
-    va_start(args, format);
-    
+
     size_t pos = 0;
     const char *p = format;
     
@@ -54,25 +51,39 @@ int snprintf(char *str, size_t size, const char *format, ...) {
     }
     
     str[pos] = '\0';
-    va_end(args);
     return pos;
 }
 
+int snprintf(char *str, size_t size, const char *format, ...) {
+    va_list args;
+    va_start(args, format);
+    int result = vsnprintf(str, size, format, args);
+    va_end(args);
+    return result;
+}
+
 int fprintf(FILE *stream, const char *format, ...) {
-    (void)stream; 
-    
+    (void)stream;
+
     char buffer[256];
     va_list args;
     va_start(args, format);
-    
-    print_string(format);
-    
+    int result = vsnprintf(buffer, sizeof(buffer), format, args);
     va_end(args);
-    return 0;
+
+    print_string(buffer);
+    return result;
 }
 
 int printf(const char *format, ...) {
-    return fprintf(NULL, format);
+    char buffer[256];
+    va_list args;
+    va_start(args, format);
+    int result = vsnprintf(buffer, sizeof(buffer), format, args);
+    va_end(args);
+
+    print_string(buffer);
+    return result;
 }
 
 #endif

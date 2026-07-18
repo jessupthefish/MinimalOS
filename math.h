@@ -32,18 +32,24 @@ static inline float expf(float x) {
     return result;
 }
 
+// Only exact integer exponents (positive or negative) are supported — there's
+// no logf() in this freestanding math library, so fractional exponents can't
+// be computed via expf(exp * logf(base)). Currently unused in this codebase;
+// implement logf and switch to that if a fractional exponent is ever needed.
 static inline float powf(float base, float exp) {
     if (exp == 0.0f) return 1.0f;
     if (exp == 1.0f) return base;
-    
-    float result = 1.0f;
+
     int exp_int = (int)exp;
-    
+    int negative = exp_int < 0;
+    if (negative) exp_int = -exp_int;
+
+    float result = 1.0f;
     for (int i = 0; i < exp_int; i++) {
         result *= base;
     }
-    
-    return result;
+
+    return negative ? (1.0f / result) : result;
 }
 
 static inline float fabsf(float x) {

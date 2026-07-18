@@ -184,6 +184,9 @@ void eval_command(const char *cmd) {
     } else if (strcmp(cmd, "hello") == 0) {
         print_string("Hello from MinimalOS!\n");
         
+    } else if (strcmp(cmd, "echo") == 0) {
+        print_string("\n");
+
     } else if (strncmp(cmd, "echo ", 5) == 0) {
         print_string(cmd + 5);
         print_string("\n");

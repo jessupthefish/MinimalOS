@@ -46,7 +46,10 @@ FILE open_files[4];
 
 int fs_init() {
     uint8_t buffer[512];
-    disk_read_sector(FILE_TABLE_SECTOR, buffer);
+    if (disk_read_sector(FILE_TABLE_SECTOR, buffer) != 0) {
+        num_files = 0;
+        return -1;
+    }
 
     num_files = *(uint32_t*)buffer;
 
@@ -110,6 +113,10 @@ size_t fread(void *ptr, size_t size, size_t nmemb, FILE *stream) {
         return 0;
     }
 
+    if (stream->position >= stream->entry->size_bytes) {
+        return 0;
+    }
+
     uint32_t total_bytes = size * nmemb;
     uint32_t bytes_left = stream->entry->size_bytes - stream->position;
 
@@ -126,7 +133,9 @@ size_t fread(void *ptr, size_t size, size_t nmemb, FILE *stream) {
         uint32_t sector = stream->entry->start_sector + (file_offset / 512);
         uint32_t offset_in_sector = file_offset % 512;
 
-        disk_read_sector(sector, sector_buffer);
+        if (disk_read_sector(sector, sector_buffer) != 0) {
+            break; // disk error: stop and return what's been read so far
+        }
 
         uint32_t bytes_to_copy = 512 - offset_in_sector;
         if (bytes_to_copy > (total_bytes - bytes_read)) {
@@ -147,14 +156,22 @@ int fseek(FILE *stream, long offset, int whence) {
         return -1;
     }
 
+    long new_position;
     if (whence == 0) {
-        stream->position = offset;
+        new_position = offset;
     } else if (whence == 1) {
-        stream->position += offset;
+        new_position = (long)stream->position + offset;
     } else if (whence == 2) {
-        stream->position = stream->entry->size_bytes + offset;
+        new_position = (long)stream->entry->size_bytes + offset;
+    } else {
+        return -1;
     }
 
+    if (new_position < 0 || new_position > (long)stream->entry->size_bytes) {
+        return -1;
+    }
+
+    stream->position = (uint32_t)new_position;
     return 0;
 }
 

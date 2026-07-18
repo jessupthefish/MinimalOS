@@ -23,6 +23,23 @@ i686-elf-ld -T linker.ld -o kernel.elf entry.o kernel.o llama_kernel.o tokenizer
 #Convert to binary
 i686-elf-objcopy -O binary kernel.elf kernel.bin || exit 1
 
+#Guard against boot.asm's fixed-size sector load silently truncating the kernel.
+#MAX_KERNEL_SECTORS must match KERNEL_SECTORS in boot.asm. Capped at 52: the
+#kernel loads at 0x1000 while the boot sector itself is still running at
+#0x7C00-0x7DFF, so the read must stay below (0x7C00-0x1000)/512 = 54 sectors
+#or it clobbers the running bootloader mid-execution and hangs (also
+#comfortably below the file table at LBA sector 100).
+MAX_KERNEL_SECTORS=52
+KERNEL_SIZE=$(stat -f%z kernel.bin 2>/dev/null || stat -c%s kernel.bin)
+KERNEL_SECTORS=$(( (KERNEL_SIZE + 511) / 512 ))
+if [ "$KERNEL_SECTORS" -gt "$MAX_KERNEL_SECTORS" ]; then
+    echo "ERROR: kernel.bin is $KERNEL_SIZE bytes ($KERNEL_SECTORS sectors)," >&2
+    echo "       exceeding the $MAX_KERNEL_SECTORS sectors boot.asm loads." >&2
+    echo "       Bump KERNEL_SECTORS in boot.asm and MAX_KERNEL_SECTORS here (keep both < 100)." >&2
+    exit 1
+fi
+echo "Kernel size OK: $KERNEL_SIZE bytes ($KERNEL_SECTORS/$MAX_KERNEL_SECTORS sectors)"
+
 echo "=== Creating Filesystem ==="
 
 #Create disk image
@@ -52,7 +69,7 @@ SIZE_TOK=433869
     printf "test.txt"
     printf '\0%.0s' {1..24}
     write_le32 101
-    write_le32 123
+    write_le32 12  # "I'M ALIVE!!\n" is 12 bytes (see file write below)
     
     #stories15m.bin
     printf "stories15m.bin"

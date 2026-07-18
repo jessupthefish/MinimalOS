@@ -1,6 +1,13 @@
 [BITS 16]
 [ORG 0x7C00]
 
+; Must match MAX_KERNEL_SECTORS in build.sh. The kernel is loaded at 0x1000,
+; and this boot sector itself is still resident (and running) at 0x7C00-0x7DFF
+; in real mode — so the read must not reach 0x7C00, or it clobbers this code
+; mid-execution and hangs. (0x7C00 - 0x1000) / 512 = 54 sectors is the hard
+; ceiling; 52 keeps a small margin below that.
+%define KERNEL_SECTORS 52
+
 start:
     ;Set up segments
     cli
@@ -25,7 +32,8 @@ start:
     mov ch, 0           ; Cylinder 0
     mov cl, 2           ; Sector 2
     mov ah, 0x02        ; Read sectors
-    mov al, 50          ; Read 50 sectors
+    mov al, KERNEL_SECTORS ; Read KERNEL_SECTORS sectors (must match build.sh's MAX_KERNEL_SECTORS,
+                            ; and stay below the file table at LBA sector 100)
     int 0x13
     jc error
 

@@ -453,6 +453,13 @@ void llama_generate(const char* prompt, int max_tokens) {
 
     encode(prompt_copy, tokens, &n_prompt_tokens);
 
+    if (n_prompt_tokens >= transformer.config.seq_len) {
+        print_string("Error: prompt too long for model context window (");
+        print_dec(transformer.config.seq_len);
+        print_string(" tokens max)\n");
+        return;
+    }
+
     print_string("Prompt tokens: ");
     print_dec(n_prompt_tokens);
     print_string("\nProcessing prompt");
@@ -471,7 +478,8 @@ void llama_generate(const char* prompt, int max_tokens) {
     int prev_token = 0;
     int tokens_generated = 0;
 
-    while (pos < n_prompt_tokens + max_tokens && tokens_generated < max_tokens) {
+    while (pos < n_prompt_tokens + max_tokens && tokens_generated < max_tokens
+           && pos < transformer.config.seq_len) {
 
         float* logits = forward(&transformer, token, pos);
 
@@ -521,7 +529,11 @@ void llama_generate(const char* prompt, int max_tokens) {
         pos++;
     }
 
-    print_string("\n\n✓ Generation complete (max tokens)\n");
+    if (pos >= transformer.config.seq_len) {
+        print_string("\n\n✓ Generation complete (context window full)\n");
+    } else {
+        print_string("\n\n✓ Generation complete (max tokens)\n");
+    }
 }
 
 //init
