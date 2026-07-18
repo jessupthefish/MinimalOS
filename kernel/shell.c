@@ -8,6 +8,7 @@
 #include "../lib/string.h"
 #include "../llm/llama_kernel.h"
 #include "../llm/tokenizer.h"
+#include "panic.h"
 
 static char input_buffer[512];
 static unsigned int input_pos = 0;
@@ -150,6 +151,11 @@ void eval_command(const char *cmd) {
     } else if (strcmp(cmd, "exit") == 0) {
         print_string("Halting system...\n");
         while(1) { asm volatile("hlt"); }
+
+    } else if (strcmp(cmd, "panic-test") == 0) {
+        // Hidden diagnostic: deliberately trigger the panic path so it can
+        // be regression-tested after every later phase touches serial/VGA.
+        panic("manual panic-test command");
 
     } else if (cmd[0] != '\0') {
         print_string("Unknown command: ");

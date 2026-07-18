@@ -1,10 +1,14 @@
 #include "../drivers/vga_text.h"
+#include "../drivers/serial.h"
 #include "../fs/fs.h"
 #include "../mm/pmm.h"
 #include "../llm/llama_kernel.h"
 #include "shell.h"
 
 void kernel_main(void) {
+    serial_init();
+    serial_write_string("MinimalOS boot: kernel_main entered\n");
+
     clear_screen();
     enable_cursor(0, 15);
 
@@ -32,6 +36,8 @@ void kernel_main(void) {
     print_string("  [*] LLM subsystem... ");
     llama_init();
     print_string("OK\n");
+
+    serial_write_string("KERNEL READY\n");
 
     shell_run();
 }
