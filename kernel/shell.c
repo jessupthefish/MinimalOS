@@ -81,6 +81,47 @@ static void minfs_list_callback(const minfs_dirinfo_t *info) {
     print_string("\n");
 }
 
+// Shared by "cp" and "mv" - copies src_inode's content into dst_inode.
+static void minfs_copy_content(uint32_t src_inode, uint32_t dst_inode) {
+    uint32_t size = minfs_size(src_inode);
+    char buf[512];
+    uint32_t total = 0;
+    while (total < size) {
+        uint32_t chunk = size - total;
+        if (chunk > sizeof(buf)) {
+            chunk = sizeof(buf);
+        }
+        int got = minfs_read(src_inode, total, buf, chunk);
+        if (got <= 0) {
+            break;
+        }
+        minfs_write(dst_inode, total, buf, (uint32_t)got);
+        total += (uint32_t)got;
+    }
+}
+
+// Splits "a b" (single space) into two null-terminated names, each capped
+// at MINFS_MAX_NAME. Returns 0 on success, -1 if there's no space separator.
+// Shared by "cp"/"mv" argument parsing.
+static int split_two_names(const char *args, char *a, char *b) {
+    const char *space = strchr(args, ' ');
+    if (!space) {
+        return -1;
+    }
+    size_t a_len = (size_t)(space - args);
+    if (a_len > MINFS_MAX_NAME) {
+        a_len = MINFS_MAX_NAME;
+    }
+    for (size_t i = 0; i < a_len; i++) {
+        a[i] = args[i];
+    }
+    a[a_len] = '\0';
+
+    strncpy(b, space + 1, MINFS_MAX_NAME);
+    b[MINFS_MAX_NAME] = '\0';
+    return 0;
+}
+
 // Phase 7 scheduler demo: two tasks writing an incrementing counter to fixed
 // screen positions, interleaved purely by cooperative yield() calls. Proves
 // the context-switch mechanism (kernel/switch.asm + kernel/sched.c) works
@@ -184,6 +225,14 @@ void eval_command(const char *cmd) {
         print_string("  write <name> <txt> - Write text to a MinFS file\n");
         print_string("  cat <name>         - Print a MinFS file's content\n");
         print_string("  rm <name>          - Delete a MinFS file/directory\n");
+        print_string("  cp <src> <dst>     - Copy a MinFS file\n");
+        print_string("  mv <src> <dst>     - Rename/move a MinFS file\n");
+        print_string("  edit <name>        - Simple line-mode editor ('.' to save)\n");
+        print_string("  run/source <name>  - Execute a MinFS file as a script\n");
+        print_string("  echo <txt> > <name> - Write text to a MinFS file\n");
+        print_string("  cmd1 ; cmd2        - Run multiple commands on one line\n");
+        print_string("  history  - Show command history\n");
+        print_string("  ps       - List scheduler tasks\n");
         print_string("  exit     - Halt system\n");
 
     } else if (strcmp(cmd, "clear") == 0) {
@@ -196,8 +245,36 @@ void eval_command(const char *cmd) {
         print_string("\n");
 
     } else if (strncmp(cmd, "echo ", 5) == 0) {
-        print_string(cmd + 5);
-        print_string("\n");
+        const char *rest = cmd + 5;
+        const char *redirect = strstr(rest, " > ");
+        if (redirect) {
+            char text[256];
+            size_t text_len = (size_t)(redirect - rest);
+            if (text_len > sizeof(text) - 1) {
+                text_len = sizeof(text) - 1;
+            }
+            for (size_t i = 0; i < text_len; i++) {
+                text[i] = rest[i];
+            }
+            text[text_len] = '\0';
+
+            const char *filename = redirect + 3;
+            uint32_t inode = minfs_lookup(MINFS_ROOT_INODE, filename);
+            if (inode == 0) {
+                inode = minfs_create(MINFS_ROOT_INODE, filename, MINFS_TYPE_FILE);
+            }
+            if (inode == 0) {
+                print_string("Error: couldn't create file\n");
+            } else {
+                int written = minfs_write(inode, 0, text, (uint32_t)strlen(text));
+                print_string("Wrote ");
+                print_dec((uint32_t)written);
+                print_string(" bytes.\n");
+            }
+        } else {
+            print_string(rest);
+            print_string("\n");
+        }
 
     } else if (strcmp(cmd, "ls") == 0) {
         print_string("Files:\n");
@@ -358,6 +435,170 @@ void eval_command(const char *cmd) {
                 total += (uint32_t)got;
             }
             print_string("\n");
+        }
+
+    } else if (strncmp(cmd, "cp ", 3) == 0) {
+        char src_name[MINFS_MAX_NAME + 1], dst_name[MINFS_MAX_NAME + 1];
+        if (split_two_names(cmd + 3, src_name, dst_name) != 0) {
+            print_string("Usage: cp <src> <dst>\n");
+        } else {
+            uint32_t src_inode = minfs_lookup(MINFS_ROOT_INODE, src_name);
+            if (src_inode == 0) {
+                print_string("Error: source not found\n");
+            } else {
+                uint32_t dst_inode = minfs_lookup(MINFS_ROOT_INODE, dst_name);
+                if (dst_inode == 0) {
+                    dst_inode = minfs_create(MINFS_ROOT_INODE, dst_name, MINFS_TYPE_FILE);
+                }
+                if (dst_inode == 0) {
+                    print_string("Error: couldn't create destination\n");
+                } else {
+                    minfs_copy_content(src_inode, dst_inode);
+                    print_string("Copied.\n");
+                }
+            }
+        }
+
+    } else if (strncmp(cmd, "mv ", 3) == 0) {
+        char src_name[MINFS_MAX_NAME + 1], dst_name[MINFS_MAX_NAME + 1];
+        if (split_two_names(cmd + 3, src_name, dst_name) != 0) {
+            print_string("Usage: mv <src> <dst>\n");
+        } else {
+            uint32_t src_inode = minfs_lookup(MINFS_ROOT_INODE, src_name);
+            if (src_inode == 0) {
+                print_string("Error: source not found\n");
+            } else {
+                uint32_t dst_inode = minfs_lookup(MINFS_ROOT_INODE, dst_name);
+                if (dst_inode == 0) {
+                    dst_inode = minfs_create(MINFS_ROOT_INODE, dst_name, MINFS_TYPE_FILE);
+                }
+                if (dst_inode == 0) {
+                    print_string("Error: couldn't create destination\n");
+                } else {
+                    minfs_copy_content(src_inode, dst_inode);
+                    minfs_unlink(MINFS_ROOT_INODE, src_name);
+                    print_string("Moved.\n");
+                }
+            }
+        }
+
+    } else if (strncmp(cmd, "edit ", 5) == 0) {
+        // Simple line-mode editor, not a full-screen visual one (scoped
+        // down deliberately - true cursor-addressable multi-line editing
+        // is real complexity that didn't fit this phase's time-box, see
+        // docs/PROGRESS.md). Each line typed is appended until a lone "."
+        // on its own line, then the whole buffer is saved in one write -
+        // the same interaction model as classic ed/copy-con line editors.
+        const char *filename = cmd + 5;
+        print_string("Line editor for '");
+        print_string(filename);
+        print_string("'. Type '.' alone on a line to save and exit.\n");
+
+        static char editor_buf[4096];
+        uint32_t total = 0;
+        while (1) {
+            print_string("edit> ");
+            char line[256];
+            unsigned int pos = 0;
+            while (1) {
+                char c = get_char();
+                if (c == '\n') {
+                    line[pos] = '\0';
+                    print_char('\n');
+                    break;
+                } else if (c == '\b') {
+                    if (pos > 0) {
+                        pos--;
+                        print_char('\b');
+                    }
+                } else if (c >= 32 && c < 127 && pos < sizeof(line) - 1) {
+                    line[pos++] = c;
+                    print_char(c);
+                }
+            }
+            if (strcmp(line, ".") == 0) {
+                break;
+            }
+            size_t line_len = strlen(line);
+            if (total + line_len + 1 < sizeof(editor_buf)) {
+                for (size_t i = 0; i < line_len; i++) {
+                    editor_buf[total++] = line[i];
+                }
+                editor_buf[total++] = '\n';
+            } else {
+                print_string("(buffer full, ignoring further input)\n");
+            }
+        }
+
+        uint32_t inode = minfs_lookup(MINFS_ROOT_INODE, filename);
+        if (inode == 0) {
+            inode = minfs_create(MINFS_ROOT_INODE, filename, MINFS_TYPE_FILE);
+        }
+        if (inode == 0) {
+            print_string("Error: couldn't create file\n");
+        } else {
+            int written = minfs_write(inode, 0, editor_buf, total);
+            print_string("Saved ");
+            print_dec((uint32_t)written);
+            print_string(" bytes.\n");
+        }
+
+    } else if (strncmp(cmd, "run ", 4) == 0 || strncmp(cmd, "source ", 7) == 0) {
+        // Runs a MinFS file as a script: one shell command per line,
+        // executed in order via a recursive eval_command call per line.
+        const char *filename = (strncmp(cmd, "run ", 4) == 0) ? cmd + 4 : cmd + 7;
+        uint32_t inode = minfs_lookup(MINFS_ROOT_INODE, filename);
+        if (inode == 0) {
+            print_string("Error: script not found\n");
+        } else {
+            uint32_t size = minfs_size(inode);
+            static char script_buf[4096];
+            if (size >= sizeof(script_buf)) {
+                size = sizeof(script_buf) - 1;
+            }
+            int got = minfs_read(inode, 0, script_buf, size);
+            if (got > 0) {
+                script_buf[got] = '\0';
+                char *line_start = script_buf;
+                for (char *p = script_buf; ; p++) {
+                    if (*p == '\n' || *p == '\0') {
+                        int is_end = (*p == '\0');
+                        *p = '\0';
+                        if (*line_start) {
+                            print_string("+ ");
+                            print_string(line_start);
+                            print_string("\n");
+                            eval_command(line_start);
+                        }
+                        if (is_end) {
+                            break;
+                        }
+                        line_start = p + 1;
+                    }
+                }
+            }
+        }
+
+    } else if (strcmp(cmd, "history") == 0) {
+        for (int i = history_count; i >= 1; i--) {
+            int idx = (history_next - i + MAX_HISTORY) % MAX_HISTORY;
+            print_dec((uint32_t)(history_count - i + 1));
+            print_string("  ");
+            print_string(history[idx]);
+            print_string("\n");
+        }
+
+    } else if (strcmp(cmd, "ps") == 0) {
+        const char *names[8];
+        int states[8];
+        int count = sched_list_tasks(names, states, 8);
+        print_string("Tasks (");
+        print_dec((uint32_t)count);
+        print_string("):\n");
+        for (int i = 0; i < count && i < 8; i++) {
+            print_string("  ");
+            print_string(names[i]);
+            print_string(states[i] ? " (running/ready)\n" : " (dead)\n");
         }
 
     } else if (strncmp(cmd, "llm ", 4) == 0) {
@@ -527,6 +768,29 @@ void eval_command(const char *cmd) {
     }
 }
 
+// Splits a line on ';' and runs each segment through eval_command in turn.
+// Unconditional chaining only - no "&&"/exit-status short-circuiting, since
+// commands here don't return a status code to check. Mutates line in place
+// (writes '\0' at each ';'), which is safe since input_buffer is about to
+// be reset for the next prompt anyway and history_add already snapshotted
+// the original text before this runs.
+static void eval_line(char *line) {
+    char *seg = line;
+    while (1) {
+        char *semi = strchr(seg, ';');
+        if (semi) {
+            *semi = '\0';
+        }
+        if (*seg) {
+            eval_command(seg);
+        }
+        if (!semi) {
+            break;
+        }
+        seg = semi + 1;
+    }
+}
+
 void shell_run(void) {
     print_string("\nType 'help' for commands\n\n");
 
@@ -543,8 +807,8 @@ void shell_run(void) {
                 input_buffer[input_pos] = '\0';
 
                 if (input_buffer[0] != '\0') {
-                    history_add(input_buffer);
-                    eval_command(input_buffer);
+                    history_add(input_buffer); // snapshot before ';'-splitting mutates it
+                    eval_line(input_buffer);
                 }
                 break;
             } else if (c == '\b') {

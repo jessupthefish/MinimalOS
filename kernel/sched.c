@@ -73,3 +73,20 @@ int sched_task_count(void) {
 const char* sched_current_task_name(void) {
     return current_task->name;
 }
+
+// Walks the ring starting from current_task, writing each name/state into
+// the caller's arrays (capped at max). Returns the number of tasks found
+// (may exceed max if the ring is larger than the caller's buffer).
+int sched_list_tasks(const char **names_out, int *states_out, int max) {
+    int count = 0;
+    task_t *t = current_task;
+    do {
+        if (count < max) {
+            names_out[count] = t->name;
+            states_out[count] = t->state;
+        }
+        count++;
+        t = t->next;
+    } while (t != current_task);
+    return count;
+}

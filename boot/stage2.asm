@@ -85,7 +85,16 @@ stage2_start:
     movzx eax, word [dap_count]
     sub [sectors_remaining], ax
     add [current_lba], eax
-    add word [current_seg], 0x1000   ; advance dest by 64KB
+    ; Advance dest by exactly CHUNK_SECTORS*512 = 32KB, matching what this
+    ; chunk actually wrote. This was 0x1000 (64KB) until a real bug was
+    ; found here: for any kernel over 64 sectors (CHUNK_SECTORS) - which
+    ; nothing had been until Phase 9's growth - the segment jumped a full
+    ; 64KB per chunk while each chunk only wrote 32KB, leaving a 32KB gap of
+    ; stale/zeroed memory between chunks that the later contiguous
+    ; rep movsb copy read right through, silently dropping every byte of
+    ; kernel data from the second chunk onward. 0x800 segment units * 16
+    ; bytes/unit = 0x8000 = 32768 bytes = CHUNK_SECTORS*512, exactly.
+    add word [current_seg], 0x800
 
     jmp .read_loop
 

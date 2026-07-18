@@ -31,4 +31,9 @@ int sched_task_count(void);
 
 const char* sched_current_task_name(void);
 
+// Writes up to max task names/states (parallel arrays) starting from the
+// current task, walking the ring. Returns the true task count (may exceed
+// max). states_out entries mirror task_t.state (1 = ready/running).
+int sched_list_tasks(const char **names_out, int *states_out, int max);
+
 #endif
