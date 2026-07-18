@@ -2,6 +2,7 @@
 #include "../drivers/serial.h"
 #include "../drivers/pic.h"
 #include "../drivers/keyboard.h"
+#include "../drivers/vga_font.h"
 #include "../fs/fs.h"
 #include "../fs/minfs.h"
 #include "../mm/pmm.h"
@@ -18,6 +19,11 @@ void kernel_main(void) {
 
     clear_screen();
     enable_cursor(0, 15);
+
+    // Capture the BIOS/QEMU-loaded text-mode font out of VGA plane 2 before
+    // anything can touch graphics mode - see drivers/vga_font.h for why this
+    // has to happen now, this early, or not at all.
+    vga_font_capture();
 
     print_string("MinimalOS v1.0\n");
     print_string("==============\n\n");

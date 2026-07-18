@@ -1,5 +1,6 @@
 #include <stdint.h>
 #include "vga_gfx.h"
+#include "vga_font.h"
 #include "io.h"
 
 #define VGA_AC_INDEX        0x3C0
@@ -95,6 +96,13 @@ void vga_gfx_enter(void) {
 
 void vga_gfx_exit(void) {
     write_regs(text_80x25_regs);
+    // Mode 13h's chain-4 addressing distributes every pixel write across all
+    // four VGA memory planes, including plane 2, which is where the
+    // text-mode font glyphs live - so the register restore above alone
+    // leaves plane 2 full of pixel garbage instead of font data. Reload the
+    // font captured at boot (drivers/vga_font.c) before anything gets typed
+    // or printed, otherwise text renders as corrupted/striped glyphs.
+    vga_font_restore();
 }
 
 void vga_gfx_putpixel(int x, int y, unsigned char color) {
