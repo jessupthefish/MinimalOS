@@ -16,7 +16,7 @@
 
 void kernel_main(void) {
     serial_init();
-    serial_write_string("MinimalOS boot: kernel_main entered\n");
+    serial_write_string("NaturalLanguageOS boot: kernel_main entered\n");
 
     clear_screen();
     enable_cursor(0, 15);
@@ -26,8 +26,9 @@ void kernel_main(void) {
     // has to happen now, this early, or not at all.
     vga_font_capture();
 
-    print_string("MinimalOS v1.0\n");
-    print_string("==============\n\n");
+    print_string("NaturalLanguageOS v1.0\n");
+    print_string("======================\n");
+    print_string("Speak your commands.\n\n");
 
     print_string("Initializing systems...\n");
 

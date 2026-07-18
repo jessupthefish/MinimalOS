@@ -375,7 +375,7 @@ void eval_command(const char *cmd) {
         clear_screen();
 
     } else if (strcmp(cmd, "hello") == 0) {
-        print_string("Hello from MinimalOS!\n");
+        print_string("Hello from NaturalLanguageOS! Try saying what you want.\n");
 
     } else if (strcmp(cmd, "echo") == 0) {
         print_string("\n");
@@ -894,7 +894,7 @@ void eval_command(const char *cmd) {
         vga_gfx_clear(1); // blue background
         vga_gfx_fill_rect(20, 20, 200, 40, 15);   // white rect
         vga_gfx_draw_rect(20, 80, 200, 40, 14);   // yellow outline
-        gui_draw_string(28, 34, "Hello, MinimalOS GUI!", 0, -1);
+        gui_draw_string(28, 34, "Hello, NaturalLanguageOS!", 0, -1);
         gui_draw_string(28, 94, "abcXYZ 0123 !?.,", 15, -1);
         get_char();
         vga_gfx_exit();
