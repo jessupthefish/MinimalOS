@@ -119,3 +119,22 @@ void vga_gfx_clear(unsigned char color) {
         fb[i] = color;
     }
 }
+
+void vga_gfx_fill_rect(int x, int y, int w, int h, unsigned char color) {
+    for (int row = y; row < y + h; row++) {
+        for (int col = x; col < x + w; col++) {
+            vga_gfx_putpixel(col, row, color);
+        }
+    }
+}
+
+void vga_gfx_draw_rect(int x, int y, int w, int h, unsigned char color) {
+    for (int col = x; col < x + w; col++) {
+        vga_gfx_putpixel(col, y, color);
+        vga_gfx_putpixel(col, y + h - 1, color);
+    }
+    for (int row = y; row < y + h; row++) {
+        vga_gfx_putpixel(x, row, color);
+        vga_gfx_putpixel(x + w - 1, row, color);
+    }
+}

@@ -17,4 +17,11 @@ void vga_gfx_exit(void);
 void vga_gfx_putpixel(int x, int y, unsigned char color);
 void vga_gfx_clear(unsigned char color);
 
+// Filled and outlined rectangles, built on vga_gfx_putpixel (bounds-checked
+// the same way). w/h are the rectangle's full width/height, not a second
+// corner - matches how the GUI's window_t/button_t (gui/gui.h) describe
+// their own bounds.
+void vga_gfx_fill_rect(int x, int y, int w, int h, unsigned char color);
+void vga_gfx_draw_rect(int x, int y, int w, int h, unsigned char color);
+
 #endif

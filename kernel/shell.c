@@ -17,6 +17,7 @@
 #include "../drivers/speaker.h"
 #include "../drivers/pci.h"
 #include "../drivers/mouse.h"
+#include "../gui/text.h"
 
 static char input_buffer[512];
 static unsigned int input_pos = 0;
@@ -726,22 +727,10 @@ void eval_command(const char *cmd) {
         // BIOS INT 10h available from protected mode), draws a diagonal
         // gradient across the full 320x200 framebuffer, waits for any
         // keypress, then switches back to the 80x25 text mode this kernel
-        // boots into.
-        //
-        // KNOWN ISSUE: the mode-13h switch itself is solid (verified), but
-        // vga_gfx_exit()'s register table for returning to text mode has an
-        // uncertain bug somewhere - text mode comes back with a corrupted/
-        // striped character display (a font-rendering glitch, not a crash;
-        // the shell keeps working underneath - "exit" still halts cleanly
-        // even with the display garbled). Not resolved before committing
-        // this, given the time already spent on VGA register-level
-        // debugging without a reference to check against - see docs/
-        // PROGRESS.md for the reasoning. Warn clearly rather than silently
-        // leaving the console broken.
-        print_string("Entering graphics mode - NOTE: the return-to-text-mode\n");
-        print_string("path has a known display glitch (see docs/PROGRESS.md);\n");
-        print_string("'exit' still works cleanly even if the screen looks broken.\n");
-        print_string("Press any key to continue...\n");
+        // boots into. The old known issue here (text mode coming back
+        // corrupted) was root-caused and fixed in GUI Phase A - see
+        // docs/PROGRESS.md and drivers/vga_font.c.
+        print_string("Entering graphics mode. Press any key to continue...\n");
         get_char();
 
         vga_gfx_enter();
@@ -751,6 +740,25 @@ void eval_command(const char *cmd) {
             }
         }
         get_char(); // block for any keypress before returning to text mode
+        vga_gfx_exit();
+        clear_screen();
+        print_string("Back in text mode.\n");
+
+    } else if (strcmp(cmd, "gfx-text-test") == 0) {
+        // Hidden diagnostic: isolated check for gui/text.c's font rendering
+        // (built on GUI Phase A's captured glyphs) before the window
+        // manager (GUI Phase D) is built on top of it - same "verify the
+        // primitive standalone first" precedent as disk-test/mouse-test.
+        print_string("Entering graphics mode. Press any key to continue...\n");
+        get_char();
+
+        vga_gfx_enter();
+        vga_gfx_clear(1); // blue background
+        vga_gfx_fill_rect(20, 20, 200, 40, 15);   // white rect
+        vga_gfx_draw_rect(20, 80, 200, 40, 14);   // yellow outline
+        gui_draw_string(28, 34, "Hello, MinimalOS GUI!", 0, -1);
+        gui_draw_string(28, 94, "abcXYZ 0123 !?.,", 15, -1);
+        get_char();
         vga_gfx_exit();
         clear_screen();
         print_string("Back in text mode.\n");
