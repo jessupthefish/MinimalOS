@@ -227,16 +227,10 @@ static float parse_prompt_temp(const char *rest, const char **prompt_out) {
 }
 
 //Command Processing
-// GUI Phase D checkpoint: one placeholder window with a button, to verify
-// title-bar dragging and button clicks before GUI Phase E replaces this
-// with the real demo windows. The click count is drawn into the window's
-// own content each frame (on_draw), which doubles as a check that a
-// window's dynamic content redraw mechanism works correctly.
-static int gui_demo_click_count = 0;
-
-static void gui_demo_button_clicked(void) {
-    gui_demo_click_count++;
-}
+// GUI Phase E demo desktop: a "System Info" window with live heap/uptime
+// text, and a "Paint" canvas window (click-drag to draw, Clear/Beep
+// buttons) - the two concrete demonstrations of real widget/mouse
+// interaction called for in the plan.
 
 // Minimal decimal-to-string conversion for GUI text (gui_draw_string wants
 // a string, unlike print_dec which writes straight to the VGA text-mode
@@ -251,17 +245,78 @@ static void dec_to_str(uint32_t n, char *out) {
     out[j] = '\0';
 }
 
-static void gui_demo_draw(window_t *self) {
+static void sysinfo_draw(window_t *self) {
     char buf[16];
-    dec_to_str((uint32_t)gui_demo_click_count, buf);
-    gui_draw_string(self->x + 10, self->y + GUI_TITLEBAR_HEIGHT + 32, "Clicks:", 0, -1);
-    gui_draw_string(self->x + 74, self->y + GUI_TITLEBAR_HEIGHT + 32, buf, 0, -1);
+    int cx = self->x + 8;
+    int y = self->y + GUI_TITLEBAR_HEIGHT + 10;
+
+    gui_draw_string(cx, y, "Heap:", 0, -1);
+    dec_to_str(HEAP_SIZE / 1024 / 1024, buf);
+    gui_draw_string(cx + 56, y, buf, 0, -1);
+    gui_draw_string(cx + 56 + (int)strlen(buf) * GUI_CHAR_WIDTH, y, "MB", 0, -1);
+
+    y += 20;
+    gui_draw_string(cx, y, "Uptime:", 0, -1);
+    dec_to_str(timer_get_ticks() / 100, buf);
+    gui_draw_string(cx + 56, y, buf, 0, -1);
+    gui_draw_string(cx + 56 + (int)strlen(buf) * GUI_CHAR_WIDTH, y, "s", 0, -1);
+}
+
+// Paint canvas: a persistent bitmap rather than drawing straight to the
+// framebuffer, since gui_run() redraws the whole screen from scratch every
+// frame - anything not re-emitted by an on_draw callback each iteration
+// would be wiped on the very next frame.
+#define PAINT_CANVAS_W 130
+#define PAINT_CANVAS_H 90
+#define PAINT_CANVAS_Y_OFFSET 24 // reserves room for the Clear/Beep button row above the canvas
+static unsigned char paint_canvas[PAINT_CANVAS_H][PAINT_CANVAS_W];
+
+static void paint_clear_clicked(void) {
+    for (int y = 0; y < PAINT_CANVAS_H; y++) {
+        for (int x = 0; x < PAINT_CANVAS_W; x++) {
+            paint_canvas[y][x] = 0;
+        }
+    }
+}
+
+static void paint_beep_clicked(void) {
+    speaker_on(880);
+    uint32_t start = timer_get_ticks();
+    while (timer_get_ticks() - start < 15) { } // ~150ms
+    speaker_off();
+}
+
+static void paint_content_event(window_t *self, int local_x, int local_y) {
+    (void)self;
+    int cx = local_x;
+    int cy = local_y - PAINT_CANVAS_Y_OFFSET;
+    if (cx < 0 || cx >= PAINT_CANVAS_W || cy < 0 || cy >= PAINT_CANVAS_H) return;
+    paint_canvas[cy][cx] = 1;
+}
+
+static void paint_draw(window_t *self) {
+    int base_x = self->x;
+    int base_y = self->y + GUI_TITLEBAR_HEIGHT + PAINT_CANVAS_Y_OFFSET;
+    for (int y = 0; y < PAINT_CANVAS_H; y++) {
+        for (int x = 0; x < PAINT_CANVAS_W; x++) {
+            if (paint_canvas[y][x]) {
+                vga_gfx_putpixel(base_x + x, base_y + y, 0);
+            }
+        }
+    }
 }
 
 static void gui_demo_run(void) {
     gui_init();
-    window_t *w = gui_add_window(40, 40, 120, 70, "Demo", gui_demo_draw);
-    gui_add_button(w, 10, 10, 60, 16, "Click", gui_demo_button_clicked);
+    paint_clear_clicked(); // start each session with a blank canvas
+
+    gui_add_window(10, 10, 140, 60, "System Info", sysinfo_draw);
+
+    window_t *paint = gui_add_window(160, 10, 150, 130, "Paint", paint_draw);
+    gui_add_button(paint, 4, 2, 50, 16, "Clear", paint_clear_clicked);
+    gui_add_button(paint, 60, 2, 50, 16, "Beep", paint_beep_clicked);
+    gui_set_content_handler(paint, paint_content_event);
+
     gui_run();
 }
 

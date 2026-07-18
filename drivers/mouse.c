@@ -52,11 +52,24 @@ static void mouse_irq_handler(registers_t *regs) {
     packet_index = 0;
 
     uint8_t flags = packet[0];
+
+    // Both overflow bits set is essentially never genuine for an ordinary
+    // small movement - in practice this only ever showed up as a symptom
+    // of a byte-0 misdetection (packet[0] wasn't really a flags byte, just
+    // happened to have bit 3 set too). Discarding the *whole* packet here,
+    // not just zeroing the movement, matters: applying even the button
+    // bits from a corrupt flags byte can fabricate a fake click transition
+    // that a caller's press/release edge detector (gui/gui.c) would
+    // otherwise see and never recover from until a real button event
+    // happens to land on a 0->1 edge again.
+    if (flags & 0xC0) {
+        return;
+    }
+
     int dx = packet[1];
     int dy = packet[2];
     if (flags & 0x10) dx -= 256; // sign-extend X delta
     if (flags & 0x20) dy -= 256; // sign-extend Y delta
-    if (flags & 0xC0) { dx = 0; dy = 0; } // overflow bit set - discard, don't trust a garbage delta
 
     int new_x = state.x + dx;
     int new_y = state.y - dy; // PS/2 Y is inverted relative to screen coords (positive = up)
