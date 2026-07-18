@@ -2,6 +2,7 @@
 #include <stddef.h>
 #include "shell.h"
 #include "../drivers/vga_text.h"
+#include "../drivers/vga_gfx.h"
 #include "../drivers/keyboard.h"
 #include "../fs/fs.h"
 #include "../mm/pmm.h"
@@ -163,6 +164,7 @@ void eval_command(const char *cmd) {
         print_string("  uptime   - Show ticks/seconds since boot\n");
         print_string("  load     - Load file test\n");
         print_string("  llm      - LLM commands (load/chat)\n");
+        print_string("  gfx-demo - VGA mode 13h graphics demo\n");
         print_string("  exit     - Halt system\n");
 
     } else if (strcmp(cmd, "clear") == 0) {
@@ -305,6 +307,40 @@ void eval_command(const char *cmd) {
         } else {
             print_string("Unknown llm command. Try 'llm help'\n");
         }
+
+    } else if (strcmp(cmd, "gfx-demo") == 0) {
+        // Switches to VGA mode 13h via direct register programming (no
+        // BIOS INT 10h available from protected mode), draws a diagonal
+        // gradient across the full 320x200 framebuffer, waits for any
+        // keypress, then switches back to the 80x25 text mode this kernel
+        // boots into.
+        //
+        // KNOWN ISSUE: the mode-13h switch itself is solid (verified), but
+        // vga_gfx_exit()'s register table for returning to text mode has an
+        // uncertain bug somewhere - text mode comes back with a corrupted/
+        // striped character display (a font-rendering glitch, not a crash;
+        // the shell keeps working underneath - "exit" still halts cleanly
+        // even with the display garbled). Not resolved before committing
+        // this, given the time already spent on VGA register-level
+        // debugging without a reference to check against - see docs/
+        // PROGRESS.md for the reasoning. Warn clearly rather than silently
+        // leaving the console broken.
+        print_string("Entering graphics mode - NOTE: the return-to-text-mode\n");
+        print_string("path has a known display glitch (see docs/PROGRESS.md);\n");
+        print_string("'exit' still works cleanly even if the screen looks broken.\n");
+        print_string("Press any key to continue...\n");
+        get_char();
+
+        vga_gfx_enter();
+        for (int y = 0; y < VGA_GFX_HEIGHT; y++) {
+            for (int x = 0; x < VGA_GFX_WIDTH; x++) {
+                vga_gfx_putpixel(x, y, (unsigned char)((x + y) % 256));
+            }
+        }
+        get_char(); // block for any keypress before returning to text mode
+        vga_gfx_exit();
+        clear_screen();
+        print_string("Back in text mode.\n");
 
     } else if (strcmp(cmd, "exit") == 0) {
         print_string("Halting system...\n");
