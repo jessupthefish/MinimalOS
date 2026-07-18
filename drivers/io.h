@@ -17,4 +17,8 @@ static inline void inw_string(uint16_t port, void *addr, uint32_t count) {
     asm volatile("rep insw" : "+D"(addr), "+c"(count) : "d"(port) : "memory");
 }
 
+static inline void outw_string(uint16_t port, const void *addr, uint32_t count) {
+    asm volatile("rep outsw" : "+S"(addr), "+c"(count) : "d"(port) : "memory");
+}
+
 #endif

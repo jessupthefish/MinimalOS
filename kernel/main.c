@@ -3,6 +3,7 @@
 #include "../drivers/pic.h"
 #include "../drivers/keyboard.h"
 #include "../fs/fs.h"
+#include "../fs/minfs.h"
 #include "../mm/pmm.h"
 #include "../llm/llama_kernel.h"
 #include "shell.h"
@@ -80,6 +81,17 @@ void kernel_main(void) {
     print_string("  [*] LLM subsystem... ");
     llama_init();
     print_string("OK\n");
+
+    //MinFS: a real writable filesystem in its own disk region, alongside
+    //(not replacing) the flat read-only mechanism above, which still owns
+    //the bundled model/tokenizer/test files. Formats itself fresh on first
+    //boot if no valid superblock is found.
+    print_string("  [*] MinFS... ");
+    if (minfs_init() == 1) {
+        print_string("OK (formatted fresh)\n");
+    } else {
+        print_string("OK (mounted existing)\n");
+    }
 
     serial_write_string("KERNEL READY\n");
 

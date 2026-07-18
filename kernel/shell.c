@@ -4,7 +4,9 @@
 #include "../drivers/vga_text.h"
 #include "../drivers/vga_gfx.h"
 #include "../drivers/keyboard.h"
+#include "../drivers/disk.h"
 #include "../fs/fs.h"
+#include "../fs/minfs.h"
 #include "../mm/pmm.h"
 #include "../lib/string.h"
 #include "../llm/llama_kernel.h"
@@ -66,6 +68,17 @@ static void file_list_callback(const char *name, uint32_t size) {
     print_string(" (");
     print_dec(size);
     print_string(" bytes)\n");
+}
+
+static void minfs_list_callback(const minfs_dirinfo_t *info) {
+    print_string(info->type == MINFS_TYPE_DIR ? "  [DIR] " : "  ");
+    print_string(info->name);
+    if (info->type != MINFS_TYPE_DIR) {
+        print_string(" (");
+        print_dec(info->size);
+        print_string(" bytes)");
+    }
+    print_string("\n");
 }
 
 // Phase 7 scheduler demo: two tasks writing an incrementing counter to fixed
@@ -165,6 +178,12 @@ void eval_command(const char *cmd) {
         print_string("  load     - Load file test\n");
         print_string("  llm      - LLM commands (load/chat)\n");
         print_string("  gfx-demo - VGA mode 13h graphics demo\n");
+        print_string("  lsm      - List MinFS (writable) filesystem\n");
+        print_string("  mkdir <name>       - Create a directory in MinFS\n");
+        print_string("  touch <name>       - Create an empty file in MinFS\n");
+        print_string("  write <name> <txt> - Write text to a MinFS file\n");
+        print_string("  cat <name>         - Print a MinFS file's content\n");
+        print_string("  rm <name>          - Delete a MinFS file/directory\n");
         print_string("  exit     - Halt system\n");
 
     } else if (strcmp(cmd, "clear") == 0) {
@@ -248,6 +267,97 @@ void eval_command(const char *cmd) {
                 fclose(f);
                 print_string("Memory freed\n");
             }
+        }
+
+    } else if (strcmp(cmd, "lsm") == 0) {
+        // Lists MinFS root contents - a distinct command from "ls" (which
+        // lists the separate flat/read-only bundled-asset mechanism, see
+        // fs/fs.c) rather than merging the two, to avoid touching ls's
+        // already-tested behavior.
+        print_string("MinFS root:\n");
+        minfs_readdir(MINFS_ROOT_INODE, minfs_list_callback);
+
+    } else if (strncmp(cmd, "mkdir ", 6) == 0) {
+        const char *name = cmd + 6;
+        if (minfs_create(MINFS_ROOT_INODE, name, MINFS_TYPE_DIR) == 0) {
+            print_string("Error: couldn't create directory (exists, or out of inodes)\n");
+        } else {
+            print_string("Created.\n");
+        }
+
+    } else if (strncmp(cmd, "touch ", 6) == 0) {
+        const char *name = cmd + 6;
+        if (minfs_create(MINFS_ROOT_INODE, name, MINFS_TYPE_FILE) == 0) {
+            print_string("Error: couldn't create file (exists, or out of inodes)\n");
+        } else {
+            print_string("Created.\n");
+        }
+
+    } else if (strncmp(cmd, "rm ", 3) == 0) {
+        const char *name = cmd + 3;
+        if (minfs_unlink(MINFS_ROOT_INODE, name) != 0) {
+            print_string("Error: file not found\n");
+        } else {
+            print_string("Removed.\n");
+        }
+
+    } else if (strncmp(cmd, "write ", 6) == 0) {
+        // "write <name> <text>" - creates the file if it doesn't exist yet,
+        // then overwrites its content with <text> (single space-separated
+        // arg, not a full editor - Phase 9 adds a real one).
+        const char *rest = cmd + 6;
+        const char *space = strchr(rest, ' ');
+        if (!space) {
+            print_string("Usage: write <name> <text>\n");
+        } else {
+            char name[MINFS_MAX_NAME + 1];
+            size_t name_len = (size_t)(space - rest);
+            if (name_len > MINFS_MAX_NAME) {
+                name_len = MINFS_MAX_NAME;
+            }
+            for (size_t i = 0; i < name_len; i++) {
+                name[i] = rest[i];
+            }
+            name[name_len] = '\0';
+
+            const char *text = space + 1;
+            uint32_t inode = minfs_lookup(MINFS_ROOT_INODE, name);
+            if (inode == 0) {
+                inode = minfs_create(MINFS_ROOT_INODE, name, MINFS_TYPE_FILE);
+            }
+            if (inode == 0) {
+                print_string("Error: couldn't create file\n");
+            } else {
+                int written = minfs_write(inode, 0, text, (uint32_t)strlen(text));
+                print_string("Wrote ");
+                print_dec((uint32_t)written);
+                print_string(" bytes.\n");
+            }
+        }
+
+    } else if (strncmp(cmd, "cat ", 4) == 0) {
+        const char *name = cmd + 4;
+        uint32_t inode = minfs_lookup(MINFS_ROOT_INODE, name);
+        if (inode == 0) {
+            print_string("Error: file not found\n");
+        } else {
+            uint32_t size = minfs_size(inode);
+            char buf[513];
+            uint32_t total = 0;
+            while (total < size) {
+                uint32_t chunk = size - total;
+                if (chunk > 512) {
+                    chunk = 512;
+                }
+                int got = minfs_read(inode, total, buf, chunk);
+                if (got <= 0) {
+                    break;
+                }
+                buf[got] = '\0';
+                print_string(buf);
+                total += (uint32_t)got;
+            }
+            print_string("\n");
         }
 
     } else if (strncmp(cmd, "llm ", 4) == 0) {
@@ -359,6 +469,29 @@ void eval_command(const char *cmd) {
         volatile int b = 0;
         volatile int c = a / b;
         (void)c;
+
+    } else if (strcmp(cmd, "disk-test") == 0) {
+        // Hidden diagnostic: writes a known pattern to a scratch sector far
+        // outside any file's range, reads it back, verifies it matches.
+        // Isolated smoke test for disk_write_sector before building MinFS
+        // on top of it.
+        static uint8_t test_buf[512];
+        static uint8_t read_buf[512];
+        for (int i = 0; i < 512; i++) {
+            test_buf[i] = (uint8_t)(i ^ 0xA5);
+        }
+        int wr = disk_write_sector(150000, test_buf);
+        int rd = disk_read_sector(150000, read_buf);
+        int match = 1;
+        for (int i = 0; i < 512; i++) {
+            if (test_buf[i] != read_buf[i]) {
+                match = 0;
+                break;
+            }
+        }
+        print_string("write: "); print_string(wr == 0 ? "OK" : "FAIL"); print_string("\n");
+        print_string("read:  "); print_string(rd == 0 ? "OK" : "FAIL"); print_string("\n");
+        print_string("match: "); print_string(match ? "OK" : "FAIL"); print_string("\n");
 
     } else if (strcmp(cmd, "sched-test") == 0) {
         // Hidden diagnostic: spawns two cooperative tasks (A: 10 iterations,
