@@ -1,23 +1,18 @@
-#ifndef STRING_H
-#define STRING_H
+#include <stdint.h>
+#include "string.h"
 
-#include <stddef.h>
-
-//String length
 size_t strlen(const char *s) {
     size_t len = 0;
     while (s[len]) len++;
     return len;
 }
 
-//String copy
 char* strcpy(char *dest, const char *src) {
     char *d = dest;
     while ((*d++ = *src++));
     return dest;
 }
 
-//String copy with limit
 char* strncpy(char *dest, const char *src, size_t n) {
     size_t i;
     for (i = 0; i < n && src[i]; i++) {
@@ -29,7 +24,6 @@ char* strncpy(char *dest, const char *src, size_t n) {
     return dest;
 }
 
-//String concatenate
 char* strcat(char *dest, const char *src) {
     char *d = dest;
     while (*d) d++;
@@ -37,7 +31,6 @@ char* strcat(char *dest, const char *src) {
     return dest;
 }
 
-//String compare
 int strcmp(const char *s1, const char *s2) {
     while (*s1 && (*s1 == *s2)) {
         s1++;
@@ -46,7 +39,6 @@ int strcmp(const char *s1, const char *s2) {
     return *(unsigned char*)s1 - *(unsigned char*)s2;
 }
 
-//String compare with limit
 int strncmp(const char *s1, const char *s2, size_t n) {
     while (n && *s1 && (*s1 == *s2)) {
         s1++;
@@ -57,7 +49,6 @@ int strncmp(const char *s1, const char *s2, size_t n) {
     return *(unsigned char*)s1 - *(unsigned char*)s2;
 }
 
-//Find character in string
 char* strchr(const char *s, int c) {
     while (*s) {
         if (*s == (char)c) return (char*)s;
@@ -66,7 +57,6 @@ char* strchr(const char *s, int c) {
     return (*s == (char)c) ? (char*)s : NULL;
 }
 
-//Find last occurrence of character
 char* strrchr(const char *s, int c) {
     const char *last = NULL;
     while (*s) {
@@ -76,24 +66,34 @@ char* strrchr(const char *s, int c) {
     return (char*)last;
 }
 
-//Find substring
 char* strstr(const char *haystack, const char *needle) {
     if (!*needle) return (char*)haystack;
-    
+
     while (*haystack) {
         const char *h = haystack;
         const char *n = needle;
-        
+
         while (*h && *n && (*h == *n)) {
             h++;
             n++;
         }
-        
+
         if (!*n) return (char*)haystack;
         haystack++;
     }
-    
+
     return NULL;
 }
 
-#endif
+void* memset(void *s, int c, size_t n) {
+    uint8_t *p = (uint8_t*)s;
+    for (size_t i = 0; i < n; i++) p[i] = (uint8_t)c;
+    return s;
+}
+
+void* memcpy(void *dest, const void *src, size_t n) {
+    uint8_t *d = (uint8_t*)dest;
+    const uint8_t *s = (const uint8_t*)src;
+    for (size_t i = 0; i < n; i++) d[i] = s[i];
+    return dest;
+}

@@ -1,21 +1,12 @@
-#ifndef STDIO_H
-#define STDIO_H
-
-#include <stddef.h>
-#include <stdarg.h>
-#include "fs.h"
-
-extern void print_char(char c);
-extern void print_string(const char *str);
-extern void print_dec(uint32_t n);
-extern void print_hex(uint32_t n);
+#include "stdio.h"
+#include "../drivers/vga_text.h"
 
 int vsnprintf(char *str, size_t size, const char *format, va_list args) {
     if (!str || size == 0) return 0;
 
     size_t pos = 0;
     const char *p = format;
-    
+
     while (*p && pos < size - 1) {
         if (*p == '%') {
             p++;
@@ -49,7 +40,7 @@ int vsnprintf(char *str, size_t size, const char *format, va_list args) {
             str[pos++] = *p++;
         }
     }
-    
+
     str[pos] = '\0';
     return pos;
 }
@@ -85,5 +76,3 @@ int printf(const char *format, ...) {
     print_string(buffer);
     return result;
 }
-
-#endif

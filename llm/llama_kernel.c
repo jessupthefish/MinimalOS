@@ -1,44 +1,12 @@
 #include <stdint.h>
 #include <stddef.h>
-#include "math.h"
-
-//external functions (from kernel)
-
-extern void* malloc(size_t size);
-extern void free(void *ptr);
-extern void* memset(void *s, int c, size_t n);
-extern void* memcpy(void *dest, const void *src, size_t n);
-extern void print_string(const char *str);
-extern void print_dec(uint32_t n);
-extern void print_char(char c);
-
-//file I/O (from fs.h)
-
-typedef struct {
-    uint32_t start_sector;
-    uint32_t size;
-    uint32_t position;
-    int in_use;
-} FILE;
-
-extern FILE* fopen(const char *filename, const char *mode);
-extern size_t fread(void *ptr, size_t size, size_t nmemb, FILE *stream);
-extern int fseek(FILE *stream, long offset, int whence);
-extern long ftell(FILE *stream);
-extern int fclose(FILE *stream);
-extern int strcmp(const char *s1, const char *s2);
-
-//tokenizer interface
-
-extern int tokenizer_load(const char* tokenizer_path, int vocab_size);
-extern void encode(char *text, int *tokens, int *n_tokens);
-extern char* decode(int prev_token, int token);
-extern void tokenizer_init();
-
-//math functions
-
-extern float sqrtf(float x);
-extern float expf(float x);
+#include "llama_kernel.h"
+#include "tokenizer.h"
+#include "../lib/math.h"
+#include "../lib/string.h"
+#include "../drivers/vga_text.h"
+#include "../fs/fs.h"
+#include "../mm/pmm.h"
 
 //transformer model structures
 

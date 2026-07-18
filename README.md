@@ -33,19 +33,18 @@ A minimal x86 operating system that runs LLM inference directly in kernel space 
 
 ```
 minimalos/
-├── boot.asm          # Stage 1 bootloader (real mode -> protected mode)
-├── entry.asm         # Kernel entry point (calls kernel_main)
-├── kernel.c          # Shell, VGA driver, keyboard, command dispatch
-├── llama_kernel.c    # Transformer inference engine (adapted from llama2.c)
-├── tokenizer.c       # BPE tokenizer
-├── disk.h            # ATA PIO disk driver
-├── fs.h              # Filesystem (fopen/fread/fseek/fclose)
-├── malloc.h          # Memory allocator (malloc/free/memset/memcpy)
-├── math.h            # Math functions (sqrtf, expf, fabsf)
-├── stdio.h           # VGA printf-style output
-├── string.h          # String utilities (strcmp, strncmp, strlen)
+├── boot/             boot.asm          # Stage 1 bootloader (real mode -> protected mode)
+├── kernel/           entry.asm, main.c, shell.c   # Entry point, kernel_main, command dispatch
+├── drivers/          vga_text.c, keyboard.c, disk.c, io.h   # VGA text driver, PS/2 keyboard, ATA PIO disk
+├── fs/               fs.c              # Sector-based filesystem (fopen/fread/fseek/fclose)
+├── mm/               pmm.c             # Memory allocator (malloc/free)
+├── llm/              llama_kernel.c, tokenizer.c   # Transformer inference engine + BPE tokenizer
+├── lib/              string.c, math.h, stdio.c     # Freestanding libc-alikes
+├── userland/         (reserved for future userland programs/scripts)
+├── docs/             PROGRESS.md       # Build-out plan and running progress log
+├── scripts/          qemu-test.sh, mkimage.sh      # QEMU test harness, disk image builder
 ├── linker.ld         # Linker script - kernel loads at 0x1000
-├── build.sh          # Build + disk image creation script
+├── Makefile          # Build + disk image creation (incremental, dependency-tracked)
 ├── stories15m.bin    # Model weights - NOT in repo, see Download below
 └── tokenizer.bin     # BPE vocabulary - NOT in repo, see Download below
 ```
@@ -77,9 +76,11 @@ wget https://github.com/karpathy/llama2.c/raw/master/tokenizer.bin
 ### Build and Run
 
 ```bash
-./build.sh
-qemu-system-i386 -m 1G -drive file=os.img,format=raw
+make            # builds os.img (incremental — only rebuilds changed files)
+make run         # builds (if needed) and boots in qemu-system-i386
 ```
+
+`scripts/qemu-test.sh` wraps a headless QEMU instance with a monitor socket for scripted testing (screenshots, simulated keystrokes) — see that file for usage.
 
 ## Shell Commands
 
@@ -98,12 +99,12 @@ exit                        Halt the system
 
 ## LLM Implementation
 
-The inference engine in `llama_kernel.c` is a port of [Karpathy's llama2.c](https://github.com/karpathy/llama2.c) adapted for a freestanding kernel environment:
+The inference engine in `llm/llama_kernel.c` is a port of [Karpathy's llama2.c](https://github.com/karpathy/llama2.c) adapted for a freestanding kernel environment:
 
 - All `stdio.h`/`stdlib.h` calls replaced with custom kernel implementations
 - File I/O uses the kernel's sector-based filesystem
 - Memory allocation uses the kernel's custom allocator
-- `sqrtf` and `expf` implemented from scratch in `math.h`
+- `sqrtf` and `expf` implemented from scratch in `lib/math.h`
 
 **Transformer architecture** (per forward pass):
 1. Token embedding lookup

@@ -1,26 +1,10 @@
 #include <stdint.h>
 #include <stddef.h>
-
-extern void* malloc(size_t size);
-extern void free(void *ptr);
-extern void* memcpy(void *dest, const void *src, size_t n);
-extern void print_string(const char *str);
-extern void print_dec(uint32_t n);
-extern void print_char(char c);
-
-typedef struct {
-    uint32_t start_sector;
-    uint32_t size;
-    uint32_t position;
-    int in_use;
-} FILE;
-
-extern FILE* fopen(const char *filename, const char *mode);
-extern size_t fread(void *ptr, size_t size, size_t nmemb, FILE *stream);
-extern int fclose(FILE *stream);
-
-extern int strcmp(const char *s1, const char *s2);
-extern int strncmp(const char *s1, const char *s2, size_t n);
+#include "tokenizer.h"
+#include "../mm/pmm.h"
+#include "../drivers/vga_text.h"
+#include "../fs/fs.h"
+#include "../lib/string.h"
 
 typedef struct {
     char *str;
@@ -39,9 +23,8 @@ typedef struct {
 static Tokenizer tokenizer;
 static int tokenizer_loaded = 0;
 
-
 //find a string in the sorted vocab list. returns the token id or -1
-int str_lookup(char *str, TokenIndex *sorted_vocab, int vocab_size) {
+static int str_lookup(char *str, TokenIndex *sorted_vocab, int vocab_size) {
     int left = 0, right = vocab_size - 1;
     while (left <= right) {
         int mid = left + (right - left) / 2;
@@ -59,7 +42,7 @@ int str_lookup(char *str, TokenIndex *sorted_vocab, int vocab_size) {
 }
 
 //sort the vocab alphabetically so str_lookup can binary search it.
-void quicksort_tokens(TokenIndex *arr, int low, int high) {
+static void quicksort_tokens(TokenIndex *arr, int low, int high) {
     int stack[64][2];
     int top = 0;
     stack[top][0] = low;
@@ -185,7 +168,7 @@ int tokenizer_load(const char* tokenizer_path, int vocab_size) {
     }
 
     tokenizer_loaded = 1;
-    print_string("✓ Tokenizer loaded successfully!\n");
+    print_string("\xE2\x9C\x93 Tokenizer loaded successfully!\n");
     return 0;
 }
 
@@ -284,7 +267,7 @@ char* decode(int prev_token, int token) {
 }
 
 //free everything we allocated. called when shutting down.
-void tokenizer_free() {
+void tokenizer_free(void) {
     if (!tokenizer_loaded) return;
 
     for (int i = 0; i < tokenizer.vocab_size; i++) {
@@ -298,6 +281,6 @@ void tokenizer_free() {
 }
 
 //reset state.
-void tokenizer_init() {
+void tokenizer_init(void) {
     tokenizer_loaded = 0;
 }

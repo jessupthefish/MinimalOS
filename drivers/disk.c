@@ -1,7 +1,5 @@
-#ifndef DISK_H
-#define DISK_H
-
-#include <stdint.h>
+#include "disk.h"
+#include "io.h"
 
 #define ATA_PRIMARY_IO 0x1F0
 #define ATA_DATA       0x00
@@ -9,21 +7,6 @@
 #define ATA_COMMAND    0x07
 #define ATA_CMD_READ_PIO 0x20
 
-static inline void outb(uint16_t port, uint8_t value) {
-    asm volatile("outb %0, %1" : : "a"(value), "Nd"(port));
-}
-
-static inline uint8_t inb(uint16_t port) {
-    uint8_t value;
-    asm volatile("inb %1, %0" : "=a"(value) : "Nd"(port));
-    return value;
-}
-
-static inline void inw_string(uint16_t port, void *addr, uint32_t count) {
-    asm volatile("rep insw" : "+D"(addr), "+c"(count) : "d"(port) : "memory");
-}
-
-// Returns 0 on success, -1 if the ATA controller reports an error (ERR/DF).
 int disk_read_sector(uint32_t lba, void *buffer) {
     while (inb(ATA_PRIMARY_IO + ATA_STATUS) & 0x80);
     outb(ATA_PRIMARY_IO + 0x06, 0xE0 | ((lba >> 24) & 0x0F));
@@ -43,5 +26,3 @@ int disk_read_sector(uint32_t lba, void *buffer) {
     inw_string(ATA_PRIMARY_IO + ATA_DATA, buffer, 256);
     return 0;
 }
-
-#endif
