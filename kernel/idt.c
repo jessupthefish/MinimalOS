@@ -44,6 +44,14 @@ static void idt_set_gate(uint8_t num, uint32_t base, uint16_t sel, uint8_t flags
     idt_entries[num].flags = flags;
 }
 
+// Lets kernel/irq.c install gates 32-47 without exposing idt_entries/
+// idt_set_gate's signature (sel/flags) to callers outside this file - IRQ
+// gates always use the same kernel code selector and 32-bit interrupt-gate
+// flags as the exception gates below.
+void idt_set_gate_irq(uint8_t num, uint32_t base) {
+    idt_set_gate(num, base, KERNEL_CODE_SEL, IDT_FLAG_INT32);
+}
+
 void idt_init(void) {
     idt_ptr.limit = sizeof(idt_entries) - 1;
     idt_ptr.base = (uint32_t)&idt_entries;

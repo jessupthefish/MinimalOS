@@ -9,6 +9,7 @@
 #include "../llm/llama_kernel.h"
 #include "../llm/tokenizer.h"
 #include "panic.h"
+#include "timer.h"
 
 static char input_buffer[512];
 static unsigned int input_pos = 0;
@@ -34,6 +35,7 @@ void eval_command(const char *cmd) {
         print_string("  echo     - Echo text\n");
         print_string("  ls       - List files\n");
         print_string("  meminfo  - Show memory info\n");
+        print_string("  uptime   - Show ticks/seconds since boot\n");
         print_string("  load     - Load file test\n");
         print_string("  llm      - LLM commands (load/chat)\n");
         print_string("  exit     - Halt system\n");
@@ -61,6 +63,14 @@ void eval_command(const char *cmd) {
         print_string("\nHeap size:  ");
         print_dec(HEAP_SIZE / 1024 / 1024);
         print_string(" MB\n");
+
+    } else if (strcmp(cmd, "uptime") == 0) {
+        uint32_t ticks = timer_get_ticks();
+        print_string("Ticks: ");
+        print_dec(ticks);
+        print_string("  (~");
+        print_dec(ticks / 100); // timer runs at 100Hz (see kernel/main.c)
+        print_string("s)\n");
 
     } else if (strcmp(cmd, "load") == 0 || strncmp(cmd, "load ", 5) == 0) {
         const char *filename = "test.txt";

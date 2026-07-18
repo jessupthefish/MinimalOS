@@ -6,6 +6,8 @@
 #include "../llm/llama_kernel.h"
 #include "shell.h"
 #include "idt.h"
+#include "irq.h"
+#include "timer.h"
 
 void kernel_main(void) {
     serial_init();
@@ -25,6 +27,17 @@ void kernel_main(void) {
     print_string("  [*] IDT + exceptions... ");
     idt_init();
     pic_remap(0x20, 0x28); // remap IRQs to 32-47, then mask all of them
+    print_string("OK\n");
+
+    //Timer: first point in this kernel's history where interrupts are ever
+    //enabled. irq_init() wires vectors 32-47 to the IRQ dispatch stubs
+    //without unmasking anything; timer_init() registers IRQ0's handler and
+    //programs the PIT; only then do we unmask IRQ0 specifically and sti.
+    print_string("  [*] Timer (IRQ0)... ");
+    irq_init();
+    timer_init(100);
+    pic_unmask_irq(0);
+    asm volatile("sti");
     print_string("OK\n");
 
     //Initialize memory allocator
