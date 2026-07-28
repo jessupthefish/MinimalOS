@@ -125,12 +125,33 @@ size_t fread(void *ptr, size_t size, size_t nmemb, FILE *stream) {
         uint32_t file_offset = stream->position + bytes_read;
         uint32_t sector = stream->entry->start_sector + (file_offset / 512);
         uint32_t offset_in_sector = file_offset % 512;
+        uint32_t remaining = total_bytes - bytes_read;
 
+        /* Fast path: sector-aligned with at least one whole sector to go.
+         * Read straight into the caller's buffer, which skips both the bounce
+         * buffer and the byte-at-a-time copy, and pulls up to 256 sectors per
+         * ATA command instead of one. The model load is almost entirely this
+         * path: 58 MB goes from ~118,800 commands to ~465. */
+        if (offset_in_sector == 0 && remaining >= 512) {
+            uint32_t whole = remaining / 512;
+            uint8_t count;
+
+            if (whole > 256) whole = 256;               /* one command's max */
+            count = (whole == 256) ? 0 : (uint8_t)whole; /* 0 encodes 256 */
+
+            if (disk_read_sectors(sector, count, dest + bytes_read) != 0)
+                break;                                   /* drive error */
+
+            bytes_read += whole * 512;
+            continue;
+        }
+
+        /* Slow path: a partial sector at either end of the request. */
         disk_read_sector(sector, sector_buffer);
 
         uint32_t bytes_to_copy = 512 - offset_in_sector;
-        if (bytes_to_copy > (total_bytes - bytes_read)) {
-            bytes_to_copy = total_bytes - bytes_read;
+        if (bytes_to_copy > remaining) {
+            bytes_to_copy = remaining;
         }
 
         for (uint32_t i = 0; i < bytes_to_copy; i++) {

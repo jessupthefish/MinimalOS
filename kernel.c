@@ -262,17 +262,33 @@ void eval_command(const char *cmd) {
             print_string(model_path);
             print_string("\n");
             
+            uint32_t ld_t0 = timer_ms();
+
             if (llama_load_model(model_path) != 0) {
                 print_string("Error: Failed to load model\n");
                 return;
             }
-            
+
+            uint32_t ld_model = timer_ms();
+
             print_string("Loading tokenizer...\n");
             int vocab_size = get_model_vocab_size();
             if (tokenizer_load("tokenizer.bin", vocab_size) != 0) {
                 print_string("Error: Failed to load tokenizer\n");
                 return;
             }
+
+            uint32_t ld_done = timer_ms();
+
+            //Report load time. The model dominates the tokenizer by orders of
+            //magnitude, so splitting them shows which one is worth optimising.
+            print_string("\n--- load ---\n  model:     ");
+            print_dec(ld_model - ld_t0);
+            print_string(" ms\n  tokenizer: ");
+            print_dec(ld_done - ld_model);
+            print_string(" ms\n  total:     ");
+            print_dec(ld_done - ld_t0);
+            print_string(" ms\n");
             
         } else if (strncmp(subcmd, "chat ", 5) == 0) {
             const char *prompt = subcmd + 5;
