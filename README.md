@@ -58,7 +58,6 @@ naturallanguageos/
 ├── nlp/              nlp.c              # Natural-language interpreter (pattern + embedding-similarity layers)
 ├── gui/              gui.c, text.c      # Mouse-driven window manager and font rendering
 ├── lib/              string.c, math.h, stdio.c     # Freestanding libc-alikes
-├── docs/             PROGRESS.md        # Build-out plan and running progress log
 ├── scripts/          qemu-test.sh, mkimage.sh      # QEMU test harness, disk image builder
 ├── linker.ld         # Linker script - kernel loads at 0x100000 (1MB)
 ├── Makefile          # Build + disk image creation (incremental, dependency-tracked)
