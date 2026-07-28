@@ -18,14 +18,13 @@ start:
     mov si, msg_loading
     call print
 
-    ;Load kernel from disk
-    mov bx, 0x1000      ; Load at 0x1000
-    mov dh, 0           ; Head 0
-    mov dl, [boot_drive]; Use saved boot drive
-    mov ch, 0           ; Cylinder 0
-    mov cl, 2           ; Sector 2
-    mov ah, 0x02        ; Read sectors
-    mov al, 50          ; Read 50 sectors
+    ;Load kernel from disk using LBA (int 13h AH=42h).
+    ;CHS reads (AH=02h) are capped at one track per call, so the sector count
+    ;silently becomes a hard ceiling as the kernel grows, and they also fail
+    ;under some USB-HDD boot emulations. The extended read has neither problem.
+    mov si, dap
+    mov ah, 0x42
+    mov dl, [boot_drive]
     int 0x13
     jc error
 
@@ -65,7 +64,18 @@ start_pm:
     mov gs, ax
     mov ss, ax
     mov esp, 0x90000
-    jmp 0x1000
+    jmp 0x10000
+
+;Disk Address Packet for the extended read
+align 4
+dap:
+    db 0x10             ; packet size
+    db 0                ; reserved
+    dw 128              ; sectors to read (64 KB)
+    dw 0x0000           ; destination offset
+    dw 0x1000           ; destination segment -> 1000:0000 = 0x10000
+    dd 1                ; starting LBA (kernel begins at LBA 1)
+    dd 0                ; LBA high dword
 
 ;Data
 boot_drive: db 0

@@ -8,6 +8,9 @@ nasm -f bin boot.asm -o boot.bin || exit 1
 #Assemble entry
 nasm -f elf32 entry.asm -o entry.o || exit 1
 
+#Assemble interrupt stubs
+nasm -f elf32 isr.asm -o isr.o || exit 1
+
 #Compile kernel
 i686-elf-gcc -c kernel.c -o kernel.o -ffreestanding -nostdlib -O2 -I. || exit 1
 
@@ -18,10 +21,24 @@ i686-elf-gcc -c llama_kernel.c -o llama_kernel.o -ffreestanding -nostdlib -O2 -I
 i686-elf-gcc -c tokenizer.c -o tokenizer.o -std=c11 -ffreestanding -O2 || exit 1
 
 #Link kernel
-i686-elf-ld -T linker.ld -o kernel.elf entry.o kernel.o llama_kernel.o tokenizer.o || exit 1
+i686-elf-ld -T linker.ld -o kernel.elf entry.o isr.o kernel.o llama_kernel.o tokenizer.o || exit 1
 
 #Convert to binary
 i686-elf-objcopy -O binary kernel.elf kernel.bin || exit 1
+
+#Guard: the bootloader reads a fixed sector count with a single int 13h call.
+#Exceeding it truncates the kernel silently and the machine hangs with no
+#diagnostic, so fail loudly here instead.
+BOOT_SECTORS=128
+KERNEL_BYTES=$(stat -c%s kernel.bin)
+KERNEL_SECTORS=$(( (KERNEL_BYTES + 511) / 512 ))
+echo "  kernel.bin: ${KERNEL_BYTES} bytes = ${KERNEL_SECTORS} sectors (loader reads ${BOOT_SECTORS})"
+if [ "$KERNEL_SECTORS" -gt "$BOOT_SECTORS" ]; then
+    echo "  ERROR: kernel exceeds what boot.asm loads. Raise the sector count in the DAP in boot.asm."
+  
+  
+    exit 1
+fi
 
 echo "=== Creating Filesystem ==="
 

@@ -6,6 +6,8 @@
 #include "fs.h"
 #include "string.h"
 #include "stdio.h"
+#include "interrupts.h"
+#include "timer.h"
 
 //LLM Interface
 extern void llama_init();
@@ -320,6 +322,20 @@ void kernel_main() {
     } else {
         print_string("FAILED\n");
     }
+
+    //Initialize interrupts: IDT, PIC remap, exception handlers
+    print_string("  [*] Interrupts (IDT + PIC)... ");
+    idt_install();
+    print_string("OK\n");
+
+    //Initialize timer. Only IRQ0 is unmasked: get_char() polls port 0x60
+    //directly, and masking at the PIC does not stop the keyboard controller
+    //latching scancodes, so polled input keeps working.
+    print_string("  [*] Timer (PIT @ 1kHz)... ");
+    timer_init(1000);
+    pic_set_mask(0x0001);
+    __asm__ __volatile__("sti");
+    print_string("OK\n");
 
     //Initialize LLM
     print_string("  [*] LLM subsystem... ");

@@ -434,6 +434,49 @@ int get_model_vocab_size() {
 
 //text generation
 
+/* Throughput reporting.
+ *
+ * Prefill and decode are separate regimes and get separate numbers: prefill
+ * runs the transformer over prompt tokens that are already known, decode runs
+ * it once per generated token. Reporting one combined figure hides which one
+ * dominates.
+ *
+ * Integer math only, so tokens/sec is scaled by 100 to keep two decimals
+ * without touching the FPU. */
+extern uint32_t timer_ms(void);
+
+static uint32_t t_gen_start   = 0;
+static uint32_t t_prefill_end = 0;
+
+static void print_rate(const char *label, int tokens, uint32_t ms) {
+    print_string(label);
+    print_dec((uint32_t)tokens);
+    print_string(" tok in ");
+    print_dec(ms);
+    print_string(" ms");
+    if (ms > 0 && tokens > 0) {
+        uint32_t hundredths = ((uint32_t)tokens * 100000u) / ms;
+        print_string(" = ");
+        print_dec(hundredths / 100);
+        print_string(".");
+        uint32_t frac = hundredths % 100;
+        if (frac < 10) print_string("0");
+        print_dec(frac);
+        print_string(" tok/s");
+    }
+    print_string("\n");
+}
+
+static void report_perf(int n_prompt_tokens, int tokens_generated) {
+    uint32_t now = timer_ms();
+    print_string("\n--- performance ---\n");
+    print_rate("  prefill: ", n_prompt_tokens, t_prefill_end - t_gen_start);
+    print_rate("  decode:  ", tokens_generated, now - t_prefill_end);
+    print_string("  total:   ");
+    print_dec(now - t_gen_start);
+    print_string(" ms\n");
+}
+
 void llama_generate(const char* prompt, int max_tokens) {
     if (!model_loaded) {
         print_string("Error: No model loaded\n");
@@ -464,6 +507,8 @@ void llama_generate(const char* prompt, int max_tokens) {
 
     int min_tokens = 75;
 
+    t_gen_start   = timer_ms();
+    t_prefill_end = t_gen_start;   /* updated when prefill finishes */
 
     int next;
     int token = tokens[0];
@@ -479,6 +524,9 @@ void llama_generate(const char* prompt, int max_tokens) {
             //Still consuming the prompt — teacher-force the next token
             next = tokens[pos + 1];
         } else {
+            if (t_prefill_end == t_gen_start)
+                t_prefill_end = timer_ms();
+
             //Greedy argmax sampling
             int max_i = 0;
             float max_p = logits[0];
@@ -494,6 +542,7 @@ void llama_generate(const char* prompt, int max_tokens) {
             //EOS token (2) means the model is done
             if (next == 2) {
                 print_string("\n\n✓ Generation complete (EOS)\n");
+                report_perf(n_prompt_tokens, tokens_generated);
                 return;
             }
 
@@ -511,6 +560,7 @@ void llama_generate(const char* prompt, int max_tokens) {
 
                 if (should_stop_generation(piece, tokens_generated, min_tokens)) {
                     print_string("\n\n✓ Generation complete (natural ending)\n");
+                    report_perf(n_prompt_tokens, tokens_generated);
                     return;
                 }
             }
@@ -522,6 +572,7 @@ void llama_generate(const char* prompt, int max_tokens) {
     }
 
     print_string("\n\n✓ Generation complete (max tokens)\n");
+    report_perf(n_prompt_tokens, tokens_generated);
 }
 
 //init
